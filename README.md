@@ -7,7 +7,7 @@ It warns employees about look-alike, newly registered and reported phishing site
 shows their assigned training, and lets them report suspicious sites to their security team. It does nothing until it is
 connected to an organization's RansomLeak account.
 
-Install: [Chrome Web Store](https://chromewebstore.google.com/detail/ransomleak-security-aware/cmfnbigmhppdmajaicgaimpikoaoaajo)
+Install: [Chrome Web Store](https://chromewebstore.google.com/detail/ransomleak-security-aware/cmfnbigmhppdmajaicgaimpikoaoaajo) · [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ransomleak-security-aware/adaafdfhjehaoldlealfiolfbcmipoek)
 (also works in Microsoft Edge). Admins can force-install it instead; see
 [Deploy the extension](https://docs.ransomleak.com/browser-extension/deploy/).
 
