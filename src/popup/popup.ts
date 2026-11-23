@@ -1,4 +1,4 @@
-// Transparency popup ("What we know about you"). Keeps no state: Chrome destroys it on blur.
+// Transparency popup ("What your organization sees"). Keeps no state: Chrome destroys it on blur.
 // Every server- or page-derived string goes in via textContent; the token never reaches this page
 // (the background does the authenticated fetch).
 import { stringsFor } from '../lib/i18n.ts';
@@ -65,7 +65,7 @@ export interface Deps {
   };
 }
 
-/** chrome.storage.local key: whether "What we know about you" is expanded. */
+/** chrome.storage.local key: whether "What your organization sees" is expanded. */
 export const ACTIVITY_OPEN_KEY = 'popupActivityOpen';
 
 /** Optional permissions behind "Turn on extra protection" (manifest optional_*). */
