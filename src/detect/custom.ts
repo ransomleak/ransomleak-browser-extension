@@ -15,6 +15,8 @@ export interface CompiledCustom { keywords: RegExp | null; patterns: readonly Re
 
 
 /** Most variable quantifiers (? * + {n,} {n,m} with m>n) a pattern may have, and most unbounded ones (* + {n,}). */
+/** Longest pattern kept (the policy sanitizer's cap). */
+export const MAX_PATTERN_LEN = 200;
 export const MAX_VARIABLE_QUANTIFIERS = 3;
 export const MAX_UNBOUNDED_QUANTIFIERS = 1;
 
@@ -54,11 +56,13 @@ function escapeLen(s: string, i: number): number {
  * - a quantified group (the next char exists and is * + ? or {) may contain only plain atoms and
  *   fixed-count quantifiers {n}: any variable quantifier, any `|` or any nested group inside it, at any
  *   depth, skips the pattern; `(-\d{2})?` is kept, `(a?){5}`, `(a|b)?`, `((ab))+` are skipped;
+ * - longer than MAX_PATTERN_LEN, backreferences (\1, \k<n>) and lookbehind are skipped;
  * - at most MAX_VARIABLE_QUANTIFIERS variable and MAX_UNBOUNDED_QUANTIFIERS unbounded quantifiers in total.
  * Escapes and character classes are single atoms; `{` counts as a quantifier only right after an atom.
  * Conservative, so some harmless patterns are skipped too.
  */
 export function unsafePattern(source: string): boolean {
+  if (source.length > MAX_PATTERN_LEN) return true;
   const stack: boolean[] = []; // per open group: contains a variable quantifier, a group or `|`?
   const taint = (): void => { if (stack.length) stack[stack.length - 1] = true; };
   let variable = 0;
@@ -78,6 +82,7 @@ export function unsafePattern(source: string): boolean {
         continue;
       }
     }
+    if (c === '\\' && /[1-9k]/.test(source[i + 1] ?? '')) return true; // backreference
     if (c === '\\') { i += escapeLen(source, i); afterAtom = true; continue; }
     if (c === '[') {
       // JS (no v flag): `[]` matches nothing and `[^]` matches anything; neither is a real class here.
@@ -90,6 +95,7 @@ export function unsafePattern(source: string): boolean {
       continue;
     }
     if (c === '(') {
+      if (source.startsWith('(?<=', i) || source.startsWith('(?<!', i)) return true; // lookbehind
       taint(); // a group inside a group
       stack.push(false);
       const m = /^\((?:\?(?:[:=!]|<[=!]|<[^>]*>))?/.exec(source.slice(i))!;

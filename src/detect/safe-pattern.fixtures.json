@@ -1,0 +1,35 @@
+{
+  "accept": [
+    "\\bPROJ-\\d{4}\\b",
+    "(?:ACME|Falcon)-\\d+",
+    "(foo|bar)",
+    "ID-(\\d+|X)",
+    "\\bPROJ-\\d{4}(-\\d{2})?\\b",
+    "\\d{4,6}",
+    "[a-z]+",
+    "\\p{L}+",
+    "(\\p{L}){2}"
+  ],
+  "reject": [
+    "(a+)+$",
+    "((a+)b?)+$",
+    "((a+))+",
+    "((a+)|x)*",
+    "(a|aa)+",
+    "(a|a)*",
+    ".*.*.*=",
+    "\\w+\\s*\\w+\\s*\\w+!",
+    "(a?){5}",
+    "(\\d{1,9}){1,9}",
+    "(a|b)?",
+    "\\u{41}+\\u{42}+",
+    "(\\u{61}?){9}",
+    "a{1,1000}b{1,1000}c",
+    "[]a+b+",
+    "[^]",
+    "(",
+    "(a)\\1",
+    "(?<=a)b",
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  ]
+}
