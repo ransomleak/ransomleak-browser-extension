@@ -18,7 +18,7 @@ const en = {
   paste: 'Paste anyway',
   ok: 'OK',
   learn: 'Learn why (60 s)',
-  trust: 'Your organization sees only that {kind} was {action} on {tool} — never what you pasted.',
+  trust: 'Your organization sees only that {kind} was {action} on {tool} and what you chose — never what you pasted.',
   actionBlock: 'stopped',
   actionWarn: 'flagged',
   kind_secret: 'a password or key',
@@ -48,14 +48,14 @@ const de: Table = {
   paste: 'Trotzdem einfügen',
   ok: 'OK',
   learn: 'Mehr erfahren (60 s)',
-  trust: 'Ihre Organisation erfährt nur, dass das Einfügen von {kind} bei {tool} {action} wurde – nie, was Sie eingefügt haben.',
+  trust: 'Ihre Organisation erfährt nur, dass das Einfügen von {kind} in {tool} {action} wurde und wie Sie sich entschieden haben – nie, was Sie eingefügt haben.',
   actionBlock: 'gestoppt',
   actionWarn: 'markiert',
   kind_secret: 'einem Passwort oder Schlüssel',
   kind_card: 'einer Kartennummer',
   kind_pii: 'personenbezogenen Daten',
   kind_confidential_doc: 'einem als vertraulich markierten Dokument',
-  kind_custom: 'einem Firmen-Stichwort',
+  kind_custom: 'einem Firmenstichwort',
   kind_emails: 'einer Liste von E-Mail-Adressen',
   kind_large: 'einem großen Textblock',
   approved: 'Ein freigegebenes Tool nutzen',
@@ -115,7 +115,7 @@ const uk: Table = {
   paste: 'Усе одно вставити',
   ok: 'OK',
   learn: 'Чому це небезпечно (60 с)',
-  trust: 'Ваша організація бачить лише, що вставлення {kind} у {tool} було {action} — але ніколи те, що ви вставили.',
+  trust: 'Ваша організація бачить лише, що вставлення {kind} у {tool} було {action}, і що ви обрали, а не те, що ви вставили.',
   actionBlock: 'зупинено',
   actionWarn: 'позначено',
   kind_secret: 'пароля чи ключа',
@@ -129,6 +129,8 @@ const uk: Table = {
 };
 
 const ALL: Record<string, Table> = { en, de, fr, it, nl, uk };
+/** Every locale table, exposed for tests that scan all copy. */
+export const ALL_MESSAGES: Readonly<Record<string, Table>> = ALL;
 
 /** Picks a supported locale: the tenant locale first, then the browser language, then 'en'. */
 export function pickLocale(tenant?: string | null, browser?: string | null): string {

@@ -96,7 +96,7 @@
   "pop_extra_denied": "Der zusätzliche Schutz bleibt aus. Sie können ihn hier jederzeit einschalten.",
   "pop_weekly_one": "Diese Woche hat Sie die Erweiterung einmal geschützt.",
   "pop_weekly": "Diese Woche hat Sie die Erweiterung {n}-mal geschützt.",
-  "pop_ai_guard_log": "KI-Datenschutz: nur Meldung. Ihre Organisation erfährt, wenn sensible Daten in ein KI-Tool eingefügt werden, das Einfügen wird aber nicht gestoppt.",
+  "pop_ai_guard_log": "KI-Datenwächter: nur Meldung. Ihre Organisation erfährt, wenn sensible Daten in ein KI-Tool eingefügt werden, das Einfügen wird aber nicht gestoppt.",
   "pop_extra_title": "Zusätzlicher Schutz",
   "pop_summary": "{n} Ereignisse",
   "pop_summary_one": "1 Ereignis",

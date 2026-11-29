@@ -530,6 +530,20 @@ describe('popup activity disclosure', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
 
+  describe('banned wording in locale files', () => {
+    it('no en, uk or de popup string uses banned words', async () => {
+      const BANNED = /violation|monitor|DLP|incident|impersonat/i;
+      const tables: Record<string, Record<string, string>> = {
+        en: (await import('../src/lib/i18n/en.json')).default as Record<string, string>,
+        uk: (await import('../src/lib/i18n/uk.json')).default as Record<string, string>,
+        de: (await import('../src/lib/i18n/de.json')).default as Record<string, string>,
+      };
+      for (const [loc, t] of Object.entries(tables)) {
+        for (const [key, value] of Object.entries(t)) expect(value, `${loc}.${key}`).not.toMatch(BANNED);
+      }
+    });
+  });
+
   describe('AI data guard report-only line', () => {
     it('shown when the background says a category is report-only; absent otherwise', async () => {
       await mount({ ...INFO, extra: { downloads: 'warn', aiPaste: 'warn', aiGuardLog: true } });

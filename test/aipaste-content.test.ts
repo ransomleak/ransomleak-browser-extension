@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editableTarget, install } from '../src/content/aipaste/index.ts';
-import { pasteText, pickLocale } from '../src/content/aipaste/i18n.ts';
+import { ALL_MESSAGES, pasteText, pickLocale } from '../src/content/aipaste/i18n.ts';
 
 // jsdom does not implement isContentEditable.
 Object.defineProperty(HTMLElement.prototype, 'isContentEditable', {
@@ -219,13 +219,13 @@ describe('AI paste content script', () => {
   });
 
   describe('trust line and approved tool', () => {
-    const BANNED = /violation|monitor|DLP|incident/i;
+    const BANNED = /violation|monitor|DLP|incident|impersonat/i;
     it('states the organization never sees what was pasted, per category and action', async () => {
       const shadow = captureShadow();
       const { ta } = await setup('block', true, undefined, { toolName: 'ChatGPT' });
       paste(ta, SECRET);
       const t = shadow()!.querySelector('.trust')!.textContent!;
-      expect(t).toBe('Your organization sees only that a password or key was stopped on ChatGPT — never what you pasted.');
+      expect(t).toBe('Your organization sees only that a password or key was stopped on ChatGPT and what you chose — never what you pasted.');
       expect(t).toContain('never what you pasted');
     });
     it('warn mode says flagged', async () => {
@@ -247,6 +247,13 @@ describe('AI paste content script', () => {
       }
       expect(pasteText('card', true, 'uk', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
       expect(pasteText('card', true, 'de', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
+    });
+    it('no en, uk or de string in the overlay table carries banned wording', () => {
+      for (const loc of ['en', 'uk', 'de']) {
+        for (const [key, value] of Object.entries(ALL_MESSAGES[loc]!)) {
+          expect(value, `${loc}.${key}`).not.toMatch(BANNED);
+        }
+      }
     });
     it('block mode has no approved-tool button without an approval', async () => {
       const shadow = captureShadow();
