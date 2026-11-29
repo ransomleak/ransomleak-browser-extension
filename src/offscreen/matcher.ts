@@ -3,22 +3,27 @@
 import { CUSTOM_SCAN_CHARS, unsafePattern } from '../detect/custom.ts';
 
 export interface PatternRequest { id: number; patterns: readonly string[]; text: string }
-export interface PatternReply { id: number; match: boolean }
+/** `running`: progress, sent before each pattern starts (so a hang is attributed); `match`: the final answer. */
+export type PatternReply = { id: number; running: number; match?: undefined } | { id: number; match: boolean; running?: undefined };
 
-/** Compiles the tenant patterns as the content script would ('iu'); bad or unsafe-shaped ones are dropped. */
-export function compilePatterns(sources: readonly string[]): RegExp[] {
-  const out: RegExp[] = [];
-  for (const src of sources) {
-    if (typeof src !== 'string' || unsafePattern(src)) continue; // the heuristic stays the first filter
-    try { out.push(new RegExp(src, 'iu')); } catch { /* not compilable here: ignored */ }
-  }
-  return out;
+/**
+ * Compiles the tenant patterns as the content script would ('iu'), keeping each one's index in `sources`;
+ * bad or unsafe-shaped ones become null (skipped).
+ */
+export function compilePatterns(sources: readonly string[]): (RegExp | null)[] {
+  return sources.map((src) => {
+    if (typeof src !== 'string' || unsafePattern(src)) return null; // the heuristic stays the first filter
+    try { return new RegExp(src, 'iu'); } catch { return null; }
+  });
 }
 
-/** True when any pattern matches the first CUSTOM_SCAN_CHARS characters. */
-export function matchPatterns(res: readonly RegExp[], text: string): boolean {
+/** True when any pattern matches the first CUSTOM_SCAN_CHARS characters; onStart(i) fires before pattern i runs. */
+export function matchPatterns(res: readonly (RegExp | null)[], text: string, onStart?: (i: number) => void): boolean {
   const s = text.slice(0, CUSTOM_SCAN_CHARS);
-  for (const re of res) {
+  for (let i = 0; i < res.length; i++) {
+    const re = res[i];
+    if (!re) continue;
+    onStart?.(i);
     re.lastIndex = 0;
     if (re.test(s)) return true;
   }
