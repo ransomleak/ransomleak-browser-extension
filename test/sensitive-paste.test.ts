@@ -199,7 +199,9 @@ describe('pii, confidential and custom categories', () => {
     const t0 = performance.now();
     expect(hasCustom('a'.repeat(30) + 'b', [], [/(a+)+$/])).toBe(false);
     expect(performance.now() - t0).toBeLessThan(100);
-    expect(hasCustom('Project Falcon', ['Falcon'], [], 0)).toBe(false); // budget already spent
+    expect(hasCustom('Project Falcon', ['Falcon'], [], 0)).toBe(true); // keywords always run (escaped literals)
+    expect(hasCustom('nothing here', [], [/ACME-\d{4}/], 0)).toBe(true); // budget spent with patterns unchecked: fails closed
+    expect(hasCustom('nothing here', [], [], 0)).toBe(false); // nothing to check
   });
 
   it('unsafe custom pattern shapes are skipped, bounded ones kept', async () => {

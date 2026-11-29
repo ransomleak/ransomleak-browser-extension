@@ -137,15 +137,18 @@ export function compileCustom(keywords: readonly string[], patterns: readonly st
   };
 }
 
+/**
+ * True when a keyword or pattern matches. Fails CLOSED: if the time budget runs out before every
+ * pattern has run, the paste counts as a hit, so slow early patterns can't be used to skip later ones.
+ */
 export function hasCustom(text: string, custom: CompiledCustom, budgetMs = 50): boolean {
   const deadline = performance.now() + budgetMs;
   if (custom.keywords) {
-    if (performance.now() >= deadline) return false;
     if (custom.keywords.test(text.slice(0, KEYWORD_SCAN_CHARS))) return true;
   }
   const s = text.slice(0, CUSTOM_SCAN_CHARS);
   for (const { re } of custom.patterns) {
-    if (performance.now() >= deadline) return false;
+    if (performance.now() >= deadline) return true; // budget spent with patterns left unchecked
     re.lastIndex = 0;
     if (re.test(s)) return true;
   }
