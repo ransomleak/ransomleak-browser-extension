@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { appLinks, DEFAULT_APP_LINKS, isSafeAppPath, safeTenantOrigin, trainingUrl } from '../src/lib/origin.ts';
+import { learnerOrigin } from '../src/background/config.ts';
 
 describe('safeTenantOrigin', () => {
   it('accepts https origins, including dev https://*.localhost', () => {
@@ -58,5 +59,19 @@ describe('appLinks', () => {
     const O = 'https://acme.ransomleak.com';
     expect(trainingUrl(O, undefined, 'abc', '/app/learn')).toBe(`${O}/app/learn?highlight=abc`);
     expect(trainingUrl(O, undefined, 'abc', '//evil.com/app')).toBe(`${O}/app/microlearning?highlight=abc`);
+  });
+});
+
+describe('learnerOrigin (dev-only learner link host)', () => {
+  const BIND = 'https://app.localhost:5172';
+  it('dev: the local API host maps to the dev server', () => {
+    expect(learnerOrigin('https://app.localhost:3001', true, BIND)).toBe(BIND);
+  });
+  it('dev: non-local origins are unchanged', () => {
+    expect(learnerOrigin('https://acme.ransomleak.com', true, BIND)).toBe('https://acme.ransomleak.com');
+  });
+  it('prod/staging: unchanged even for a localhost origin', () => {
+    expect(learnerOrigin('https://app.localhost:3001', false, BIND)).toBe('https://app.localhost:3001');
+    expect(learnerOrigin('https://app.ransomleak.com', false, 'https://app.ransomleak.com')).toBe('https://app.ransomleak.com');
   });
 });

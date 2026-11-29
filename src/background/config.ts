@@ -15,6 +15,14 @@ export const DEFAULT_BIND_BASE = DEV_BUILD
   : STAGING_BASE ?? PROD_BASES[0];
 
 /**
+ * Origin learner links open on. Dev builds only: the local API host (app.localhost:3001) serves a stale
+ * app bundle, so links go to the dev server (DEFAULT_BIND_BASE) instead. Prod/staging: unchanged.
+ */
+export function learnerOrigin(origin: string, dev: boolean = DEV_BUILD, bind: string = DEFAULT_BIND_BASE): string {
+  return dev && DEV_ORIGIN.test(origin) && DEV_ORIGIN.test(bind) ? bind : origin;
+}
+
+/**
  * Maps a sender/config origin to its API base, or null when it is not one of ours.
  * Exact match only: never derive a base from an arbitrary origin.
  */

@@ -5,6 +5,7 @@ import { stringsFor } from '../lib/i18n.ts';
 import { el } from '../lib/dom.ts';
 import { brandMark } from '../lib/brand.ts';
 import { getLocal, type WireEvent } from '../background/store.ts';
+import { learnerOrigin } from '../background/config.ts';
 import { appLinks, DEFAULT_APP_LINKS, isSafeAppPath, safeTenantOrigin, trainingUrl, UUID_RE, type AppLinks } from '../lib/origin.ts';
 import { dueMs, formatDueDate, normalizeTodo, REMINDER_PERMISSIONS, todoUrl, type TodoItem } from '../lib/todo.ts';
 import { AI_ORIGINS } from '../manifest.ts';
@@ -314,7 +315,7 @@ export function renderOpenApp(doc: Document, origin: string, str: S): HTMLAnchor
   const safe = safeTenantOrigin(origin);
   if (!safe) return null;
   const a = el(doc, 'a', undefined, 'open-app');
-  a.href = new URL('/app', safe).href;
+  a.href = new URL('/app', learnerOrigin(safe)).href;
   a.target = '_blank';
   a.rel = 'noopener noreferrer';
   a.setAttribute('aria-label', str['pop_open_app']!);

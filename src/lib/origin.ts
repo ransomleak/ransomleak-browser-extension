@@ -1,3 +1,5 @@
+import { learnerOrigin } from '../background/config.ts';
+
 // Tenant origins come from the server; a link is built from one only when it is https without
 // credentials (this also covers dev's https://*.localhost). Anything else hides the link.
 export function safeTenantOrigin(raw: unknown): string | null {
@@ -33,7 +35,7 @@ export function safeAppUrl(origin: unknown, path: unknown): string | null {
   const safe = safeTenantOrigin(origin);
   if (!safe || !isSafeAppPath(path)) return null;
   const u = new URL(path, safe);
-  return u.origin === safe && u.pathname.startsWith('/app/') ? u.href : null;
+  return u.origin === safe && u.pathname.startsWith('/app/') ? new URL(u.pathname + u.search + u.hash, learnerOrigin(safe)).href : null;
 }
 
 /** Learner pages the extension links to, relative to the tenant origin. */
