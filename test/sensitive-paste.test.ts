@@ -205,9 +205,9 @@ describe('pii, confidential and custom categories', () => {
   it('unsafe custom pattern shapes are skipped, bounded ones kept', async () => {
     const { unsafePattern, CUSTOM_SCAN_CHARS, hasCustom, compileCustom } = await import('../src/detect/custom.ts');
     for (const p of ['.*.*.*=', '\\w+\\s*\\w+\\s*\\w+!', '(a?){5}', '(\\d{1,9}){1,9}', '(a|b)?', '((ab))+', '(a+)+', '(a|aa)+$',
-      '\\u{41}+\\u{42}+', '(\\u{61}?){9}', 'a?b?c?d?']) expect(unsafePattern(p), p).toBe(true);
+      '\\u{41}+\\u{42}+', '(\\u{61}?){9}', 'a?b?c?d?', 'a{1,1000}b{1,1000}c', '[]a+b+', '[^]']) expect(unsafePattern(p), p).toBe(true);
     for (const p of ['(foo|bar)', '\\bPROJ-\\d{4}(-\\d{2})?\\b', '(?:ACME|Falcon)-\\d+', 'ACME-\\d{4}', '[(|]+b', '\\p{L}+', '(\\p{L}){2}',
-      '(?<id>\\d{3})-\\d{2}', '\\{\\d+\\}']) expect(unsafePattern(p), p).toBe(false);
+      '(?<id>\\d{3})-\\d{2}', '\\{\\d+\\}', '\\d{4,6}', '[a-z]+']) expect(unsafePattern(p), p).toBe(false);
     expect(CUSTOM_SCAN_CHARS).toBe(5000);
     expect(hasCustom(`${'x'.repeat(5000)} ACME-1234`, compileCustom([], [/ACME-\d{4}/]))).toBe(false);
     expect(hasCustom('PROJ-1234-05', compileCustom([], [/\bPROJ-\d{4}(-\d{2})?\b/u]))).toBe(true);

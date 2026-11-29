@@ -17,6 +17,10 @@ export interface CompiledCustom { keywords: RegExp | null; patterns: readonly Re
 export const MAX_VARIABLE_QUANTIFIERS = 3;
 export const MAX_UNBOUNDED_QUANTIFIERS = 1;
 
+/** {n,m} counts as unbounded when m - n > WIDE_RANGE or m > WIDE_MAX. */
+const WIDE_RANGE = 10;
+const WIDE_MAX = 20;
+
 type Quant = { len: number; variable: boolean; unbounded: boolean };
 /** The quantifier at s[i], if any (with its lazy `?`): * + ? {n} {n,} {n,m}. */
 function quantAt(s: string, i: number): Quant | null {
@@ -27,8 +31,11 @@ function quantAt(s: string, i: number): Quant | null {
   else if (c === '{') {
     const m = /^\{(\d+)(,(\d*))?\}/.exec(s.slice(i));
     if (!m) return null;
-    const unbounded = m[2] !== undefined && m[3] === '';
-    const variable = unbounded || (m[3] !== undefined && m[3] !== '' && Number(m[3]) > Number(m[1]));
+    const lo = Number(m[1]);
+    const hi = m[3] !== undefined && m[3] !== '' ? Number(m[3]) : null;
+    // A wide bounded range ({1,1000}) backtracks like an unbounded one: it counts toward the unbounded cap.
+    const unbounded = (m[2] !== undefined && hi === null) || (hi !== null && (hi - lo > WIDE_RANGE || hi > WIDE_MAX));
+    const variable = unbounded || (hi !== null && hi > lo);
     q = { len: m[0].length, variable, unbounded };
   }
   if (q && s[i + q.len] === '?') q.len++; // lazy
@@ -72,9 +79,10 @@ export function unsafePattern(source: string): boolean {
     }
     if (c === '\\') { i += escapeLen(source, i); afterAtom = true; continue; }
     if (c === '[') {
+      // JS (no v flag): `[]` matches nothing and `[^]` matches anything; neither is a real class here.
+      if (source.startsWith('[]', i) || source.startsWith('[^]', i)) return true;
       i++;
       if (source[i] === '^') i++;
-      if (source[i] === ']') i++; // a leading ] is literal
       while (i < source.length && source[i] !== ']') i += source[i] === '\\' ? escapeLen(source, i) : 1;
       i++;
       afterAtom = true;
