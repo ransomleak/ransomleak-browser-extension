@@ -136,6 +136,18 @@ describe('pii, confidential and custom categories', () => {
     expect(hasPii(['tel 4829104733', 'tel 5839201744', 'tel 6940312855', 'tel 7051423966', 'tel 8162534077'].join('\n'))).toBe(true);
   });
 
+  it('phones: IPv4 addresses, ISO dates and times, and words containing "tel" are not phones', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    const ips = ['192.168.1.101', '10.0.0.12', '172.16.254.3', '203.0.113.45', '198.51.100.7'];
+    expect(hasPii(ips.map((ip) => `${ip} - - [29/Nov/2024:10:15:32 +0000] "GET /index.html HTTP/1.1" 200 5120`).join('\n'))).toBe(false);
+    expect(hasPii([10, 11, 12, 13, 14].map((h) => `2024-11-29 ${h}:15:32 INFO worker started job 4821`).join('\n'))).toBe(false);
+    expect(hasPii([10, 11, 12, 13, 14].map((h) => `2024-11-29T${h}:15:32Z request served`).join('\n'))).toBe(false);
+    expect(hasPii(['2024-11-29 4829104733', '2024.11.30 5839201744'].join('\n'))).toBe(false);
+    expect(hasPii(['hotel 4829104733', 'intel 5839201744', 'hotel 6940312855', 'intel 7051423966', 'hotel 8162534077'].join('\n'))).toBe(false);
+    expect(hasPii(['phone: 4829104733', 'mobile 5839201744', 'тел. 6940312855', 'Tel 7051423966', 'telephone 8162534077'].join('\n'))).toBe(true);
+    expect(hasPii(['+44 20 7946 0958', '+44 20 7946 0959', '+44 20 7946 0960', '+44 20 7946 0961', '+44 20 7946 0962'].join('\n'))).toBe(true);
+  });
+
   it('confidential markings, head and tail only for long texts', async () => {
     const { hasConfidentialMarking } = await import('../src/detect/confidential.ts');
     expect(hasConfidentialMarking('CONFIDENTIAL — Q3 board pack')).toBe(true);

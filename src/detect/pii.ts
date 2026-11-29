@@ -104,17 +104,25 @@ function labelled(text: string, re: RegExp, valid: (d: string) => boolean): bool
 
 /** This many distinct phone numbers or more count as personal data. */
 export const MIN_PHONES = 5;
+// Shapes that look like grouped digits but are not phone numbers: IPv4 addresses and ISO dates / times
+// (log lines, timestamps). They are masked before phone matching so they never join a digit run.
+const IPV4_RE = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d])/g;
+const ISO_DATETIME_RE = /(?<!\d)\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?!\d)|(?<![\d:])\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?![\d:])/g;
+// A phone label as a word of its own: "tel", "phone", "mobile", "тел" (never inside "hotel" or "intel").
+const PHONE_LABEL_RE = /(?<![\p{L}\p{N}])(?:tel(?:ephone)?|phone|mobile|тел(?:ефон)?)(?![\p{L}])/iu;
 function countPhones(text: string, stopAt: number): number {
   const seen = new Set<string>();
-  for (const m of text.matchAll(/\+?\d[\d ().-]{7,}\d/g)) {
+  const masked = text.replace(IPV4_RE, (m) => '_'.repeat(m.length)).replace(ISO_DATETIME_RE, (m) => '_'.repeat(m.length));
+  for (const m of masked.matchAll(/\+?\d[\d ().-]{7,}\d/g)) {
     const raw = m[0];
     const digits = raw.replace(/\D/g, '');
     if (digits.length < 9 || digits.length > 15) continue;
     // Phone-shaped only: a leading +, or at least two digit groups, or a phone label just before.
-    // A plain unbroken digit run (order ids, account numbers) never counts on its own.
-    const grouped = /\d[ ().-]+\d/.test(raw);
-    const before = text.slice(Math.max(0, m.index! - 15), m.index);
-    const labelled = /(?:tel|phone|mobile|тел)/iu.test(before);
+    // A plain unbroken digit run (order ids, account numbers) never counts on its own; neither does a
+    // run that starts like a date (a 4-digit year followed by - or .).
+    const grouped = /\d[ ().-]+\d/.test(raw) && !/^\d{4}[-.]/.test(raw);
+    const before = masked.slice(Math.max(0, m.index! - 15), m.index);
+    const labelled = PHONE_LABEL_RE.test(before);
     if (!raw.startsWith('+') && !grouped && !labelled) continue;
     seen.add(digits);
     if (seen.size >= stopAt) break;
