@@ -137,7 +137,7 @@ describe('popup', () => {
   });
   it('shows the empty state', async () => {
     await mount(INFO, { ok: true, data: { ...DATA, signals: [] } });
-    expect(text()).toContain('Nothing recorded about you in this period.');
+    expect(text()).toContain('No warnings in this period.');
   });
   it('period selector defaults to 7 and re-requests with the chosen days', async () => {
     await mount();
