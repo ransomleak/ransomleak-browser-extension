@@ -144,6 +144,8 @@ describe('pii, confidential and custom categories', () => {
     expect(hasPii([10, 11, 12, 13, 14].map((h) => `2024-11-29T${h}:15:32Z request served`).join('\n'))).toBe(false);
     expect(hasPii(['2024-11-29 4829104733', '2024.11.30 5839201744'].join('\n'))).toBe(false);
     expect(hasPii(['hotel 4829104733', 'intel 5839201744', 'hotel 6940312855', 'intel 7051423966', 'hotel 8162534077'].join('\n'))).toBe(false);
+    expect(hasPii(['06.12.34.56.78', '06.23.45.67.89', '07.34.56.78.90', '06.45.67.89.01', '07.56.78.90.12'].join('\n'))).toBe(true);
+    expect(hasPii(['1234-567-890', '2345-678-901', '3456-789-012', '4567-890-123', '5678-901-234'].join('\n'))).toBe(true);
     expect(hasPii(['phone: 4829104733', 'mobile 5839201744', 'тел. 6940312855', 'Tel 7051423966', 'telephone 8162534077'].join('\n'))).toBe(true);
     expect(hasPii(['+44 20 7946 0958', '+44 20 7946 0959', '+44 20 7946 0960', '+44 20 7946 0961', '+44 20 7946 0962'].join('\n'))).toBe(true);
   });

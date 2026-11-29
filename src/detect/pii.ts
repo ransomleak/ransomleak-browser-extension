@@ -106,21 +106,23 @@ function labelled(text: string, re: RegExp, valid: (d: string) => boolean): bool
 export const MIN_PHONES = 5;
 // Shapes that look like grouped digits but are not phone numbers: IPv4 addresses and ISO dates / times
 // (log lines, timestamps). They are masked before phone matching so they never join a digit run.
-const IPV4_RE = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d])/g;
+// IPv4: four dotted octets 0-255, not part of a longer dotted run (06.12.34.56.78 is a phone, not an IP).
+const IPV4_RE = /(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)/g;
+const ipv4 = (m: string): boolean => m.split('.').every((o) => Number(o) <= 255);
 const ISO_DATETIME_RE = /(?<!\d)\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?(?!\d)|(?<![\d:])\d{1,2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?![\d:])/g;
 // A phone label as a word of its own: "tel", "phone", "mobile", "тел" (never inside "hotel" or "intel").
 const PHONE_LABEL_RE = /(?<![\p{L}\p{N}])(?:tel(?:ephone)?|phone|mobile|тел(?:ефон)?)(?![\p{L}])/iu;
 function countPhones(text: string, stopAt: number): number {
   const seen = new Set<string>();
-  const masked = text.replace(IPV4_RE, (m) => '_'.repeat(m.length)).replace(ISO_DATETIME_RE, (m) => '_'.repeat(m.length));
+  const masked = text.replace(IPV4_RE, (m) => (ipv4(m) ? '_'.repeat(m.length) : m)).replace(ISO_DATETIME_RE, (m) => '_'.repeat(m.length));
   for (const m of masked.matchAll(/\+?\d[\d ().-]{7,}\d/g)) {
     const raw = m[0];
     const digits = raw.replace(/\D/g, '');
     if (digits.length < 9 || digits.length > 15) continue;
     // Phone-shaped only: a leading +, or at least two digit groups, or a phone label just before.
     // A plain unbroken digit run (order ids, account numbers) never counts on its own; neither does a
-    // run that starts like a date (a 4-digit year followed by - or .).
-    const grouped = /\d[ ().-]+\d/.test(raw) && !/^\d{4}[-.]/.test(raw);
+    // run that starts with a year-month-day date the masking did not catch (2024.11.29 4829...).
+    const grouped = /\d[ ().-]+\d/.test(raw) && !/^(?:19|20)\d{2}[-.](?:0[1-9]|1[0-2])[-.]/.test(raw);
     const before = masked.slice(Math.max(0, m.index! - 15), m.index);
     const labelled = PHONE_LABEL_RE.test(before);
     if (!raw.startsWith('+') && !grouped && !labelled) continue;
