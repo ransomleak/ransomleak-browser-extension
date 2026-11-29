@@ -1,8 +1,21 @@
 // Sensitive-paste detection for AI tools. Runs entirely in the content script on the pasted text,
 // which is never stored, logged or sent anywhere: only the resulting category leaves the page.
 
-export type PasteCategory = 'secret' | 'card' | 'emails' | 'large';
-export const PASTE_CATEGORIES: readonly PasteCategory[] = ['secret', 'card', 'emails', 'large'];
+import { hasConfidentialMarking } from './confidential.ts';
+import { hasCustom } from './custom.ts';
+import { hasPii } from './pii.ts';
+
+export type PasteCategory = 'secret' | 'card' | 'emails' | 'large' | 'pii' | 'confidential_doc' | 'custom';
+export const PASTE_CATEGORIES: readonly PasteCategory[] = ['secret', 'card', 'emails', 'large', 'pii', 'confidential_doc', 'custom'];
+
+export interface DetectOptions {
+  /** Categories to check; others are skipped. Default: all. */
+  enabled?: ReadonlySet<PasteCategory>;
+  keywords?: readonly string[];
+  patterns?: readonly RegExp[];
+  /** Time budget for the custom keywords and patterns. */
+  budgetMs?: number;
+}
 
 /** Pastes longer than this many characters count as `large`. */
 export const LARGE_PASTE_CHARS = 2000;
@@ -61,13 +74,18 @@ export function countEmails(text: string, stopAt = Infinity): number {
   return seen.size;
 }
 
-/** First matching category by priority secret > card > emails > large, or null. */
-export function detectSensitive(text: string | null | undefined): PasteCategory | null {
+/** First matching category by priority secret > card > pii > custom > confidential_doc > emails > large, or null. */
+export function detectSensitive(text: string | null | undefined, opts: DetectOptions = {}): PasteCategory | null {
   if (!text) return null;
+  const on = (c: PasteCategory): boolean => !opts.enabled || opts.enabled.has(c);
   const s = text.length > SCAN_CHARS ? text.slice(0, SCAN_CHARS) : text;
-  if (hasSecret(s)) return 'secret';
-  if (hasCard(s)) return 'card';
-  if (countEmails(s, MIN_EMAILS) >= MIN_EMAILS) return 'emails';
-  if (text.length > LARGE_PASTE_CHARS) return 'large';
+  if (on('secret') && hasSecret(s)) return 'secret';
+  if (on('card') && hasCard(s)) return 'card';
+  if (on('pii') && hasPii(s)) return 'pii';
+  if (on('custom') && (opts.keywords?.length || opts.patterns?.length)
+    && hasCustom(s, opts.keywords ?? [], opts.patterns ?? [], opts.budgetMs)) return 'custom';
+  if (on('confidential_doc') && hasConfidentialMarking(text)) return 'confidential_doc';
+  if (on('emails') && countEmails(s, MIN_EMAILS) >= MIN_EMAILS) return 'emails';
+  if (on('large') && text.length > LARGE_PASTE_CHARS) return 'large';
   return null;
 }

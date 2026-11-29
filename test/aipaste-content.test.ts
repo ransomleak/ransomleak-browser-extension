@@ -24,9 +24,9 @@ function paste(target: EventTarget, text: string): Event {
   return e;
 }
 let disposers: (() => void)[] = [];
-async function setup(mode: 'warn' | 'block' | 'off', trusted = true) {
+async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown) {
   document.body.innerHTML = '<textarea id="t">ab</textarea><div id="ce" contenteditable="true"></div><input id="pw" type="password">';
-  const send = vi.fn(async (m: unknown) => ((m as { type: string }).type === 'aipaste-config' ? { mode, locale: 'en' } : { ok: true }));
+  const send = vi.fn(async (m: unknown) => ((m as { type: string }).type === 'aipaste-config' ? { mode, locale: 'en', ...(guard ? { guard } : {}) } : { ok: true }));
   disposers.push(await install(document, send, 'en-US', () => trusted));
   const ta = document.getElementById('t') as HTMLTextAreaElement;
   ta.setSelectionRange(1, 1);
@@ -162,5 +162,50 @@ describe('AI paste content script', () => {
     expect(pickLocale(undefined, 'uk-UA')).toBe('uk');
     expect(pickLocale('xx', 'zz')).toBe('en');
     expect(pasteText('card', true, 'fr').body).toContain('un numéro de carte de paiement');
+  });
+
+  describe('per-category modes', () => {
+    const IBAN = 'pay DE89 3704 0044 0532 0130 00';
+    const cats = (over: Record<string, string>) => ({ categories: { secret: 'on', card: 'on', emails: 'on', large: 'off', pii: 'on', confidential_doc: 'on', custom: 'on', ...over }, customKeywords: ['Falcon'], customPatterns: [{ label: 'ticket', pattern: 'ACME-\\d{4}' }] });
+
+    it('log: no overlay, the paste goes through, records logged', async () => {
+      const shadow = captureShadow();
+      const { send, ta } = await setup('warn', true, cats({ pii: 'log' }));
+      const e = paste(ta, IBAN);
+      await flush();
+      expect(e.defaultPrevented).toBe(false);
+      expect(shadow()).toBeUndefined();
+      expect(send).toHaveBeenLastCalledWith({ type: 'aipaste-event', category: 'pii', action: 'logged' });
+      expect(JSON.stringify(send.mock.calls)).not.toContain('3704');
+    });
+
+    it('a log-only hit never hides a warn hit in the same paste', async () => {
+      const { send, ta } = await setup('warn', true, cats({ secret: 'log' }));
+      expect(paste(ta, `AKIAIOSFODNN7EXAMPLE ${IBAN}`).defaultPrevented).toBe(true);
+      expect(send).toHaveBeenCalledTimes(1);
+      document.querySelector('[data-rl-paste-warning]')?.remove();
+    });
+
+    it('off: the category is not detected', async () => {
+      const { send, ta } = await setup('block', true, cats({ pii: 'off' }));
+      const e = paste(ta, IBAN);
+      expect(e.defaultPrevented).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('on: follows the detector mode; custom keywords and patterns from config', async () => {
+      const { send, ta } = await setup('block', true, cats({}));
+      expect(paste(ta, 'Project Falcon notes').defaultPrevented).toBe(true);
+      await flush();
+      expect(send).toHaveBeenLastCalledWith({ type: 'aipaste-event', category: 'custom', action: 'blocked' });
+      document.querySelector('[data-rl-paste-warning]')?.remove();
+    });
+
+    it('a pattern the device cannot compile is ignored', async () => {
+      const g = cats({});
+      g.customPatterns = [{ label: 'bad', pattern: '(' }];
+      const { ta } = await setup('warn', true, g);
+      expect(paste(ta, 'hello world').defaultPrevented).toBe(false);
+    });
   });
 });

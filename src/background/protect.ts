@@ -7,8 +7,8 @@ import { indexFor } from './ai-usage.ts';
 import { AuthPausedError, errorCode, postJson } from './api.ts';
 import { enqueue, flush } from './events.ts';
 import {
-  aiPasteModeOf, claimOnce, extraModeOf, getAuthAndPolicy, getPolicy, sanitizeApprovedAiTools, THROTTLE_MS,
-  type AiPasteMode, type ExtraMode, type Policy,
+  aiPasteModeOf, claimOnce, extraModeOf, getAuthAndPolicy, getPolicy, sanitizeAiDataGuard, sanitizeApprovedAiTools, THROTTLE_MS,
+  type AiDataGuard, type AiPasteMode, type ExtraMode, type Policy,
 } from './store.ts';
 
 import { AI_ORIGINS } from '../manifest.ts';
@@ -93,14 +93,17 @@ async function aiToolOf(sender: chrome.runtime.MessageSender, policy: Policy): P
   return { toolId, domain: parse(host).domain ?? host };
 }
 
-/** 'aipaste-config' from the content script: the mode and tenant locale (never anything about the page). */
-export async function aiPasteConfig(sender: chrome.runtime.MessageSender): Promise<{ mode: AiPasteMode; locale?: string }> {
+/**
+ * 'aipaste-config' from the content script: the mode, tenant locale and the per-category guard (modes,
+ * custom keywords and patterns). Never anything about the page.
+ */
+export async function aiPasteConfig(sender: chrome.runtime.MessageSender): Promise<{ mode: AiPasteMode; locale?: string; guard?: AiDataGuard }> {
   const { auth, policy } = await getAuthAndPolicy();
   if (!auth || auth.needsReauth) return { mode: 'off' };
   const mode = aiPasteModeOf(policy.detectors?.aiPaste);
   const tool = mode === 'off' ? null : await aiToolOf(sender, policy);
   if (!tool || sanitizeApprovedAiTools(policy.approvedAiTools).includes(tool.toolId)) return { mode: 'off' };
-  return { mode, locale: auth.locale };
+  return { mode, locale: auth.locale, guard: sanitizeAiDataGuard(policy.aiDataGuard) };
 }
 
 /**
@@ -113,8 +116,10 @@ export async function aiPasteEvent(msg: { category?: unknown; action?: unknown }
   if (!auth || auth.needsReauth) return { ok: false };
   const mode = aiPasteModeOf(policy.detectors?.aiPaste);
   const category = PASTE_CATEGORIES.find((c) => c === msg.category) as PasteCategory | undefined;
-  const allowed = mode === 'block' ? ['blocked'] : mode === 'warn' ? ['proceeded', 'went_back'] : [];
-  const action = allowed.find((a) => a === msg.action) as 'proceeded' | 'went_back' | 'blocked' | undefined;
+  // Per category: 'log' records silently ('logged'), 'on' follows the detector mode, 'off' records nothing.
+  const catMode = category && mode !== 'off' ? sanitizeAiDataGuard(policy.aiDataGuard).categories[category] : 'off';
+  const allowed = catMode === 'log' ? ['logged'] : catMode !== 'on' ? [] : mode === 'block' ? ['blocked'] : ['proceeded', 'went_back'];
+  const action = allowed.find((a) => a === msg.action) as 'proceeded' | 'went_back' | 'blocked' | 'logged' | undefined;
   const tool = await aiToolOf(sender, policy);
   if (!category || !action || !tool) return { ok: false };
   if (!(await claimOnce(AIPASTE_SEEN_KEY, `${tool.toolId}|${category}|${action}`, THROTTLE_MS, true))) return { ok: true };

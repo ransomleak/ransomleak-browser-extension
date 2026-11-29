@@ -1,14 +1,39 @@
 // Sensitive paste into AI tools (registered dynamically, only on AI tool hosts, only while the optional
 // host permission is granted and the admin turned the detector on). Isolated world, top frame only.
 // The pasted text is checked here, in the page, and never leaves it: it is not stored, logged or sent.
-// Only the category (secret | card | emails | large) and the person's choice go to the background.
-import { detectSensitive, type PasteCategory } from '../../detect/sensitive-paste.ts';
+// Only the category enum and the person's choice (or `logged`) go to the background.
+import { detectSensitive, PASTE_CATEGORIES, type PasteCategory } from '../../detect/sensitive-paste.ts';
 import { brandMark } from '../../lib/brand.ts';
 import { OVERLAY_CSS } from '../overlay-style.ts';
 import { pasteText, pickLocale, type PasteText } from './i18n.ts';
 
 export type PasteMode = 'warn' | 'block' | 'off';
+export type GuardMode = 'off' | 'log' | 'on';
 export interface PasteConfig { mode: PasteMode; locale?: string }
+interface Guard { on: Set<PasteCategory>; log: Set<PasteCategory>; keywords: string[]; patterns: RegExp[] }
+
+/** The guard from the background config. Without one (older background), every category is on. */
+export function readGuard(g: unknown): Guard {
+  const o = g && typeof g === 'object' ? (g as Record<string, unknown>) : null;
+  const cats = o?.['categories'] && typeof o['categories'] === 'object' ? (o['categories'] as Record<string, unknown>) : null;
+  const on = new Set<PasteCategory>();
+  const log = new Set<PasteCategory>();
+  for (const c of PASTE_CATEGORIES) {
+    const m = cats ? cats[c] : 'on';
+    if (m === 'on') on.add(c);
+    if (m === 'log') log.add(c);
+  }
+  const keywords = Array.isArray(o?.['customKeywords']) ? (o['customKeywords'] as unknown[]).filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
+  const patterns: RegExp[] = [];
+  if (Array.isArray(o?.['customPatterns'])) {
+    for (const p of o['customPatterns'] as unknown[]) {
+      const src = p && typeof p === 'object' ? (p as Record<string, unknown>)['pattern'] : undefined;
+      if (typeof src !== 'string') continue;
+      try { patterns.push(new RegExp(src)); } catch { /* not compilable on this device: ignored */ }
+    }
+  }
+  return { on, log, keywords, patterns };
+}
 type Send = (m: unknown) => Promise<unknown>;
 type Choice = 'cancel' | 'paste';
 
@@ -107,6 +132,7 @@ export function install(
   isTrusted: (e: Event) => boolean = (e) => e.isTrusted,
 ): Promise<() => void> {
   let config: PasteConfig = { mode: 'off' };
+  let guard: Guard = readGuard(undefined);
   let pending: { host: HTMLElement; reshow: () => void } | null = null;
 
   const observer = new MutationObserver(() => {
@@ -125,9 +151,14 @@ export function install(
     }
     // Read synchronously: clipboardData is only readable during the event.
     let text: string | null = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? null;
-    const category: PasteCategory | null = detectSensitive(text);
+    // Categories that warn/block first, so a log-only hit never hides one of them; then the log-only ones.
+    const opts = { keywords: guard.keywords, patterns: guard.patterns };
+    const category: PasteCategory | null = detectSensitive(text, { ...opts, enabled: guard.on });
     if (!category) {
+      const logged = guard.log.size ? detectSensitive(text, { ...opts, enabled: guard.log }) : null;
       text = null;
+      // Log-only category: the paste goes through untouched, no overlay; only the category is recorded.
+      if (logged) void send({ type: 'aipaste-event', category: logged, action: 'logged' }).catch(() => {});
       return;
     }
     e.preventDefault();
@@ -164,7 +195,10 @@ export function install(
   };
 
   return (send({ type: 'aipaste-config' }) as Promise<PasteConfig | undefined>).then((c) => {
-    if (c && (c.mode === 'warn' || c.mode === 'block')) config = { mode: c.mode, locale: typeof c.locale === 'string' ? c.locale : undefined };
+    if (c && (c.mode === 'warn' || c.mode === 'block')) {
+      config = { mode: c.mode, locale: typeof c.locale === 'string' ? c.locale : undefined };
+      guard = readGuard((c as { guard?: unknown }).guard);
+    }
     return dispose;
   }, () => dispose);
 }

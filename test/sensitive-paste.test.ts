@@ -72,3 +72,97 @@ describe('sensitive paste detection', () => {
     expect(detectSensitive(null)).toBe(null);
   });
 });
+
+describe('pii, confidential and custom categories', () => {
+  it('IBAN: mod-97 and country length', async () => {
+    const { hasPii, ibanValid } = await import('../src/detect/pii.ts');
+    expect(hasPii('pay to DE89 3704 0044 0532 0130 00 please')).toBe(true);
+    expect(hasPii('pay to DE89 3704 0044 0532 0130 01 please')).toBe(false);
+    expect(ibanValid('GB82WEST12345698765432')).toBe(true);
+    expect(ibanValid('GB82WEST1234569876543')).toBe(false); // wrong length for GB
+    expect(ibanValid('NL91ABNA0417164300')).toBe(true);
+    expect(hasPii('IBAN: NL91ABNA0417164300')).toBe(true);
+    expect(hasPii('ref XX89370400440532013000')).toBe(false); // unknown country
+  });
+
+  it('US SSN rules', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    expect(hasPii('SSN 123-45-6789')).toBe(true);
+    for (const s of ['000-12-3456', '666-12-3456', '912-34-5678', '123-00-4567', '123-45-0000']) expect(hasPii(s)).toBe(false);
+  });
+
+  it('UK NINO format and prefix exclusions', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    expect(hasPii('NI number AB 12 34 56 C')).toBe(true);
+    expect(hasPii('NI number AB123456C')).toBe(true);
+    for (const s of ['QQ123456C', 'GB123456A', 'NK123456A', 'AD123456E', 'DA123456A']) expect(hasPii(s)).toBe(false);
+  });
+
+  it('NL BSN: 11-proof, only when labelled', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    expect(hasPii('BSN: 111222333')).toBe(true);
+    expect(hasPii('BSN: 111222334')).toBe(false);
+    expect(hasPii('number 111222333')).toBe(false);
+  });
+
+  it('DE Steuer-ID: ISO 7064 MOD 11,10 + digit repetition, labelled', async () => {
+    const { hasPii, steuerIdValid } = await import('../src/detect/pii.ts');
+    expect(hasPii('Steuer-ID: 86095742719')).toBe(true);
+    expect(hasPii('Steuer-ID: 86 095 742 719')).toBe(true);
+    expect(hasPii('Steuer-ID: 86095742718')).toBe(false);
+    expect(hasPii('86095742719')).toBe(false);
+    expect(steuerIdValid('01234567890')).toBe(false); // leading zero
+    expect(steuerIdValid('12345678903')).toBe(false); // no repeated digit
+  });
+
+  it('UA РНОКПП checksum, labelled', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    expect(hasPii('РНОКПП 1234567899')).toBe(true);
+    expect(hasPii('ІПН: 1234567899')).toBe(true);
+    expect(hasPii('РНОКПП 1234567890')).toBe(false);
+    expect(hasPii('1234567899')).toBe(false);
+  });
+
+  it('phones: one is fine, five distinct are pii; dates and order numbers are not', async () => {
+    const { hasPii } = await import('../src/detect/pii.ts');
+    const phones = ['+1 202 555 0101', '+44 20 7946 0958', '+49 30 1234567', '(212) 555-0199', '+380 44 123 4567'];
+    expect(hasPii(`call ${phones[0]}`)).toBe(false);
+    expect(hasPii(phones.join('\n'))).toBe(true);
+    expect(hasPii([phones[0], phones[0], phones[0], phones[0], phones[0]].join('\n'))).toBe(false);
+    expect(hasPii('Order 2026-11-29 #48213 invoice 774412')).toBe(false);
+  });
+
+  it('confidential markings, head and tail only for long texts', async () => {
+    const { hasConfidentialMarking } = await import('../src/detect/confidential.ts');
+    expect(hasConfidentialMarking('CONFIDENTIAL — Q3 board pack')).toBe(true);
+    expect(hasConfidentialMarking('Streng vertraulich: Gehälter')).toBe(true);
+    expect(hasConfidentialMarking('Для службового користування')).toBe(true);
+    expect(hasConfidentialMarking('Dokument poufne')).toBe(true);
+    expect(hasConfidentialMarking('Weekly team update')).toBe(false);
+    const pad = 'lorem ipsum '.repeat(450);
+    expect(hasConfidentialMarking(`${pad} CONFIDENTIAL ${pad}`)).toBe(false);
+    expect(hasConfidentialMarking(`${pad} ${pad} Internal only`)).toBe(true);
+  });
+
+  it('custom keywords are whole-word, case-insensitive; patterns are bounded', async () => {
+    const { hasCustom } = await import('../src/detect/custom.ts');
+    expect(hasCustom('Project Falcon launch', ['Falcon'], [])).toBe(true);
+    expect(hasCustom('project falcon launch', ['Falcon'], [])).toBe(true);
+    expect(hasCustom('I like falconry', ['Falcon'], [])).toBe(false);
+    expect(hasCustom('ticket ACME-1234', [], [/ACME-\d{4}/])).toBe(true);
+    const t0 = performance.now();
+    expect(hasCustom('a'.repeat(30) + 'b', [], [/(a+)+$/])).toBe(false);
+    expect(performance.now() - t0).toBeLessThan(100);
+    expect(hasCustom('Project Falcon', ['Falcon'], [], 0)).toBe(false); // budget already spent
+  });
+
+  it('priority and enabled set', () => {
+    const iban = 'DE89 3704 0044 0532 0130 00';
+    expect(detectSensitive(`key AKIAIOSFODNN7EXAMPLE and ${iban}`)).toBe('secret');
+    expect(detectSensitive(`send to ${iban}`)).toBe('pii');
+    expect(detectSensitive(`send to ${iban}`, { enabled: new Set(['secret', 'card', 'emails', 'large']) })).toBe(null);
+    expect(detectSensitive('Project Falcon CONFIDENTIAL', { keywords: ['Falcon'] })).toBe('custom');
+    expect(detectSensitive('CONFIDENTIAL memo')).toBe('confidential_doc');
+    expect(detectSensitive('Project Falcon', { keywords: ['Falcon'], enabled: new Set(['secret']) })).toBe(null);
+  });
+});

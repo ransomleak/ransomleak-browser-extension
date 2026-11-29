@@ -11,13 +11,18 @@ const en = {
   card: 'a payment card number',
   emails: 'a list of email addresses',
   large: 'a large amount of text, such as a document or code',
+  pii: 'personal data, such as an IBAN, a national ID or phone numbers',
+  confidential_doc: 'a document marked confidential',
+  custom: 'information your organization marked as sensitive',
   cancel: 'Don\'t paste',
   paste: 'Paste anyway',
   ok: 'OK',
   learn: 'Learn why (60 s)',
 };
 export type MsgKey = keyof typeof en;
-type Table = Record<MsgKey, string>;
+// The newer category phrases fall back to English until each locale has them.
+type NewKey = 'pii' | 'confidential_doc' | 'custom';
+type Table = Record<Exclude<MsgKey, NewKey>, string> & Partial<Record<NewKey, string>>;
 
 const de: Table = {
   titleWarn: 'Prüfen Sie das, bevor Sie es einfügen',
@@ -107,7 +112,7 @@ export function pasteText(category: PasteCategory, block: boolean, locale = 'en'
   const tb = ALL[locale] ?? en;
   return {
     title: block ? tb.titleBlock : tb.titleWarn,
-    body: (block ? tb.bodyBlock : tb.bodyWarn).replace('{what}', tb[category]),
+    body: (block ? tb.bodyBlock : tb.bodyWarn).replace('{what}', tb[category] ?? en[category]),
     cancel: tb.cancel,
     paste: tb.paste,
     ok: tb.ok,

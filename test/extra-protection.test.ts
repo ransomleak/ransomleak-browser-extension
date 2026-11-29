@@ -191,7 +191,7 @@ describe('sensitive paste into AI tools', () => {
 
   it('config: mode + tenant locale on AI tools only, top frame only', async () => {
     await boot(withMode('block'), GRANTED);
-    expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/c/1'))).toEqual({ mode: 'block', locale: 'en' });
+    expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/c/1'))).toMatchObject({ mode: 'block', locale: 'en', guard: { categories: { pii: 'on', large: 'off' }, customKeywords: [] } });
     expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://example.com/'))).toEqual({ mode: 'off' });
     expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/', 3))).toEqual({ mode: 'off' });
   });
@@ -215,6 +215,21 @@ describe('sensitive paste into AI tools', () => {
     ]);
     expect(JSON.stringify(q)).not.toContain('/c/abc');
     expect(Object.keys(q[0]).sort()).toEqual(['action', 'domain', 'id', 'occurredAt', 'signal', 'value']);
+  });
+
+  it('per-category modes: log accepts only logged, off records nothing, on follows the detector', async () => {
+    await boot({ ...bound, policy: { ...POLICY, detectors: { ...POLICY.detectors, aiPaste: 'block' },
+      aiDataGuard: { categories: { pii: 'log', confidential_doc: 'off' } } } }, GRANTED);
+    const ev = (category: string, action: string) =>
+      sendMessage(chrome.runtime.onMessage, { type: 'aipaste-event', category, action }, tab('https://chatgpt.com/'));
+    expect(await ev('pii', 'logged')).toEqual({ ok: true });
+    expect(await ev('pii', 'blocked')).toEqual({ ok: false });
+    expect(await ev('confidential_doc', 'blocked')).toEqual({ ok: false });
+    expect(await ev('confidential_doc', 'logged')).toEqual({ ok: false });
+    expect(await ev('custom', 'blocked')).toEqual({ ok: true });
+    expect(await ev('custom', 'logged')).toEqual({ ok: false });
+    expect(await ev('pii', 'logged')).toEqual({ ok: true }); // throttled, not queued twice
+    expect(queue().map((e) => [e.value, e.action])).toEqual([['pii', 'logged'], ['custom', 'blocked']]);
   });
 
   it('popup-info carries aiPaste', async () => {
