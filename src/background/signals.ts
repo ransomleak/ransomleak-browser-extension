@@ -1,4 +1,4 @@
-// "What your organization sees": the popup asks the background, which holds the token (spec section 11.4).
+// "Events": the popup asks the background, which holds the token (spec section 11.4).
 import { UUID_RE } from '../lib/origin.ts';
 import { apiFetch, AuthPausedError } from './api.ts';
 
