@@ -10,6 +10,6 @@ chrome.runtime.onMessage.addListener((msg: { type?: unknown; patterns?: unknown;
   if (sender.id !== chrome.runtime.id || sender.tab || msg?.type !== 'offscreen-pattern-check') return false;
   const patterns = Array.isArray(msg.patterns) ? msg.patterns.filter((p): p is string => typeof p === 'string') : [];
   const text = typeof msg.text === 'string' ? msg.text : '';
-  host.check(patterns, text).then(sendResponse, () => sendResponse({ match: false, timedOut: false }));
+  host.check(patterns, text).then(sendResponse, () => sendResponse({ match: false, timedOut: [] }));
   return true;
 });

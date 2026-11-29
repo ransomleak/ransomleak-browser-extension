@@ -38,7 +38,7 @@ export function readGuard(g: unknown): Guard {
   return { on, log, custom: compileCustom(keywords, patterns) };
 }
 type Send = (m: unknown) => Promise<unknown>;
-/** Longest a held paste waits for the custom-pattern answer (worker limit is 150 ms; this covers startup). */
+/** A held paste waits this long plus 150 ms per pattern for the answer; past that it fails closed (a hit). */
 export const PATTERN_WAIT_MS = 1_500;
 type Choice = 'cancel' | 'paste';
 
@@ -162,11 +162,11 @@ export function install(
   /**
    * Asks the service worker whether a custom pattern matches. Privacy: the text goes only to this extension's
    * service worker, in memory, and is never stored, logged or sent off the device; the answer is a boolean.
-   * Fails safe to "no match" (no answer, error, or PATTERN_WAIT_MS elapsed).
+   * A send error (older background) means no match; no answer in time fails closed (a hit).
    */
   const patternHit = (t: string): Promise<boolean> => Promise.race([
     send({ type: 'custom-pattern-check', text: t }).then((r) => (r as { match?: unknown } | undefined)?.match === true, () => false),
-    new Promise<boolean>((r) => setTimeout(() => r(false), PATTERN_WAIT_MS)),
+    new Promise<boolean>((r) => setTimeout(() => r(true), PATTERN_WAIT_MS + 150 * guard.custom.patterns.length)),
   ]);
 
   const observer = new MutationObserver(() => {

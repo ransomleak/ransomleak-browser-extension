@@ -1,31 +1,21 @@
-// Pure pattern matcher shared by the worker (and its tests). Runs only inside the dedicated Web Worker,
-// which the offscreen document terminates if a check exceeds its time limit.
+// Pure pattern helpers shared by the worker (and its tests). Patterns run only inside the dedicated Web
+// Worker, which the offscreen document terminates if one pattern exceeds its time limit.
 import { CUSTOM_SCAN_CHARS, unsafePattern } from '../detect/custom.ts';
 
-export interface PatternRequest { id: number; patterns: readonly string[]; text: string }
-/** `running`: progress, sent before each pattern starts (so a hang is attributed); `match`: the final answer. */
-export type PatternReply = { id: number; running: number; match?: undefined } | { id: number; match: boolean; running?: undefined };
+/** One pattern per message, so each gets its own deadline and a hang is blamed on exactly that pattern. */
+export interface PatternRequest { id: number; pattern: string; text: string }
+/** `ready`: compiled, matching starts now (the deadline starts here); `match`: the answer. */
+export type PatternReply = { id: number; ready: true; match?: undefined } | { id: number; match: boolean; ready?: undefined };
 
-/**
- * Compiles the tenant patterns as the content script would ('iu'), keeping each one's index in `sources`;
- * bad or unsafe-shaped ones become null (skipped).
- */
-export function compilePatterns(sources: readonly string[]): (RegExp | null)[] {
-  return sources.map((src) => {
-    if (typeof src !== 'string' || unsafePattern(src)) return null; // the heuristic stays the first filter
-    try { return new RegExp(src, 'iu'); } catch { return null; }
-  });
+/** Compiles as the content script would ('iu'); bad or unsafe-shaped patterns give null (skipped). */
+export function compilePattern(src: string): RegExp | null {
+  if (typeof src !== 'string' || unsafePattern(src)) return null; // the heuristic stays the first filter
+  try { return new RegExp(src, 'iu'); } catch { return null; }
 }
 
-/** True when any pattern matches the first CUSTOM_SCAN_CHARS characters; onStart(i) fires before pattern i runs. */
-export function matchPatterns(res: readonly (RegExp | null)[], text: string, onStart?: (i: number) => void): boolean {
-  const s = text.slice(0, CUSTOM_SCAN_CHARS);
-  for (let i = 0; i < res.length; i++) {
-    const re = res[i];
-    if (!re) continue;
-    onStart?.(i);
-    re.lastIndex = 0;
-    if (re.test(s)) return true;
-  }
-  return false;
+/** True when the pattern matches the first CUSTOM_SCAN_CHARS characters. */
+export function matchPattern(re: RegExp | null, text: string): boolean {
+  if (!re) return false;
+  re.lastIndex = 0;
+  return re.test(text.slice(0, CUSTOM_SCAN_CHARS));
 }
