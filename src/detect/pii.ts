@@ -92,8 +92,12 @@ export function rnokppValid(d: string): boolean {
 }
 
 const SEP = '[\\s:#№.\\-]*';
-function labelled(text: string, label: string, num: string, valid: (d: string) => boolean): boolean {
-  const re = new RegExp(`(?<![\\p{L}\\p{N}])(?:${label})${SEP}(${num})(?![\\p{N}])`, 'giu');
+const labelledRe = (label: string, num: string): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${label})${SEP}(${num})(?![\\p{N}])`, 'giu');
+const BSN_RE = labelledRe('BSN', '\\d{9}');
+const STEUER_RE = labelledRe('Steuer-?ID|Steuer-?Identifikationsnummer|Steueridentifikationsnummer|IdNr', '\\d{2} ?\\d{3} ?\\d{3} ?\\d{3}');
+const RNOKPP_RE = labelledRe('РНОКПП|ІПН', '\\d{10}');
+function labelled(text: string, re: RegExp, valid: (d: string) => boolean): boolean {
+  re.lastIndex = 0;
   for (const m of text.matchAll(re)) if (valid(m[1]!.replace(/ /g, ''))) return true;
   return false;
 }
@@ -120,8 +124,8 @@ function countPhones(text: string, stopAt: number): number {
 
 export function hasPii(text: string): boolean {
   return hasIban(text) || hasSsn(text) || hasNino(text)
-    || labelled(text, 'BSN', '\\d{9}', bsnValid)
-    || labelled(text, 'Steuer-?ID|Steuer-?Identifikationsnummer|Steueridentifikationsnummer|IdNr', '\\d{2} ?\\d{3} ?\\d{3} ?\\d{3}', steuerIdValid)
-    || labelled(text, 'РНОКПП|ІПН', '\\d{10}', rnokppValid)
+    || labelled(text, BSN_RE, bsnValid)
+    || labelled(text, STEUER_RE, steuerIdValid)
+    || labelled(text, RNOKPP_RE, rnokppValid)
     || countPhones(text, MIN_PHONES) >= MIN_PHONES;
 }

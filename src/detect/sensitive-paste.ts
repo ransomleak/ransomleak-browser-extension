@@ -2,7 +2,7 @@
 // which is never stored, logged or sent anywhere: only the resulting category leaves the page.
 
 import { hasConfidentialMarking } from './confidential.ts';
-import { hasCustom } from './custom.ts';
+import { hasCustom, type CompiledCustom } from './custom.ts';
 import { hasPii } from './pii.ts';
 
 export type PasteCategory = 'secret' | 'card' | 'emails' | 'large' | 'pii' | 'confidential_doc' | 'custom';
@@ -11,8 +11,8 @@ export const PASTE_CATEGORIES: readonly PasteCategory[] = ['secret', 'card', 'em
 export interface DetectOptions {
   /** Categories to check; others are skipped. Default: all. */
   enabled?: ReadonlySet<PasteCategory>;
-  keywords?: readonly string[];
-  patterns?: readonly RegExp[];
+  /** Tenant keywords and patterns, from compileCustom(). */
+  custom?: CompiledCustom;
   /** Time budget for the custom keywords and patterns. */
   budgetMs?: number;
 }
@@ -74,18 +74,49 @@ export function countEmails(text: string, stopAt = Infinity): number {
   return seen.size;
 }
 
+const CHECK_ORDER: readonly PasteCategory[] = ['secret', 'card', 'pii', 'custom', 'confidential_doc', 'emails', 'large'];
+
+export interface Verdict {
+  /** First matching category among `on` (priority order), or null. */
+  enforced: PasteCategory | null;
+  /** First matching category among `log` (only when nothing enforced matched), or null. */
+  logged: PasteCategory | null;
+}
+
+/**
+ * One pass over the text in priority order secret > card > pii > custom > confidential_doc > emails > large.
+ * Stops at the first enforced (`on`) hit; a log-only hit never hides an enforced one. `on` undefined = all.
+ */
+export function classify(
+  text: string | null | undefined,
+  on: ReadonlySet<PasteCategory> | undefined,
+  log: ReadonlySet<PasteCategory> = new Set(),
+  custom?: CompiledCustom,
+  budgetMs?: number,
+): Verdict {
+  const verdict: Verdict = { enforced: null, logged: null };
+  if (!text) return verdict;
+  const s = text.length > SCAN_CHARS ? text.slice(0, SCAN_CHARS) : text;
+  const hit: Record<PasteCategory, () => boolean> = {
+    secret: () => hasSecret(s),
+    card: () => hasCard(s),
+    pii: () => hasPii(s),
+    custom: () => !!(custom && (custom.keywords || custom.patterns.length)) && hasCustom(s, custom, budgetMs),
+    confidential_doc: () => hasConfidentialMarking(text),
+    emails: () => countEmails(s, MIN_EMAILS) >= MIN_EMAILS,
+    large: () => text.length > LARGE_PASTE_CHARS,
+  };
+  for (const c of CHECK_ORDER) {
+    const enforce = !on || on.has(c);
+    if (!enforce && (verdict.logged || !log.has(c))) continue;
+    if (!hit[c]()) continue;
+    if (enforce) { verdict.enforced = c; return verdict; }
+    verdict.logged = c;
+  }
+  return verdict;
+}
+
 /** First matching category by priority secret > card > pii > custom > confidential_doc > emails > large, or null. */
 export function detectSensitive(text: string | null | undefined, opts: DetectOptions = {}): PasteCategory | null {
-  if (!text) return null;
-  const on = (c: PasteCategory): boolean => !opts.enabled || opts.enabled.has(c);
-  const s = text.length > SCAN_CHARS ? text.slice(0, SCAN_CHARS) : text;
-  if (on('secret') && hasSecret(s)) return 'secret';
-  if (on('card') && hasCard(s)) return 'card';
-  if (on('pii') && hasPii(s)) return 'pii';
-  if (on('custom') && (opts.keywords?.length || opts.patterns?.length)
-    && hasCustom(s, opts.keywords ?? [], opts.patterns ?? [], opts.budgetMs)) return 'custom';
-  if (on('confidential_doc') && hasConfidentialMarking(text)) return 'confidential_doc';
-  if (on('emails') && countEmails(s, MIN_EMAILS) >= MIN_EMAILS) return 'emails';
-  if (on('large') && text.length > LARGE_PASTE_CHARS) return 'large';
-  return null;
+  return classify(text, opts.enabled, undefined, opts.custom, opts.budgetMs).enforced;
 }

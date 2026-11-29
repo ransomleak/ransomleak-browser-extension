@@ -10,5 +10,6 @@ import uk from './i18n/uk.json';
 export type Strings = typeof en;
 export { isSupportedLocale, LOCALES, type Locale } from './locales.ts';
 // fr/it/nl may lack the newest keys (they are filled in per locale); a missing key shows the English text.
-const ALL: Record<string, Partial<Strings>> = { en, de, fr, it, nl, uk };
-export const stringsFor = (locale: string): Strings => ({ ...en, ...(ALL[locale] ?? {}) });
+const merged = (l: Partial<Strings>): Strings => ({ ...en, ...l });
+const ALL: Record<string, Strings> = { en, de: merged(de), fr: merged(fr), it: merged(it), nl: merged(nl), uk: merged(uk) };
+export const stringsFor = (locale: string): Strings => ALL[locale] ?? en;

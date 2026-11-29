@@ -2,15 +2,15 @@
 // host permission is granted and the admin turned the detector on). Isolated world, top frame only.
 // The pasted text is checked here, in the page, and never leaves it: it is not stored, logged or sent.
 // Only the category enum and the person's choice (or `logged`) go to the background.
-import { detectSensitive, PASTE_CATEGORIES, type PasteCategory } from '../../detect/sensitive-paste.ts';
+import { classify, PASTE_CATEGORIES, type PasteCategory } from '../../detect/sensitive-paste.ts';
+import { compileCustom, type CompiledCustom } from '../../detect/custom.ts';
 import { brandMark } from '../../lib/brand.ts';
 import { OVERLAY_CSS } from '../overlay-style.ts';
 import { pasteText, pickLocale, type PasteText } from './i18n.ts';
 
 export type PasteMode = 'warn' | 'block' | 'off';
-export type GuardMode = 'off' | 'log' | 'on';
 export interface PasteConfig { mode: PasteMode; locale?: string; toolName?: string; approvedTool?: boolean }
-interface Guard { on: Set<PasteCategory>; log: Set<PasteCategory>; keywords: string[]; patterns: RegExp[] }
+interface Guard { on: Set<PasteCategory>; log: Set<PasteCategory>; custom: CompiledCustom }
 
 /** The guard from the background config. Without one (older background), every category is on. */
 export function readGuard(g: unknown): Guard {
@@ -32,7 +32,7 @@ export function readGuard(g: unknown): Guard {
       try { patterns.push(new RegExp(src, 'iu')); } catch { /* not compilable on this device: ignored */ }
     }
   }
-  return { on, log, keywords, patterns };
+  return { on, log, custom: compileCustom(keywords, patterns) };
 }
 type Send = (m: unknown) => Promise<unknown>;
 type Choice = 'cancel' | 'paste';
@@ -164,11 +164,9 @@ export function install(
     }
     // Read synchronously: clipboardData is only readable during the event.
     let text: string | null = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? null;
-    // Categories that warn/block first, so a log-only hit never hides one of them; then the log-only ones.
-    const opts = { keywords: guard.keywords, patterns: guard.patterns };
-    const category: PasteCategory | null = detectSensitive(text, { ...opts, enabled: guard.on });
+    // One pass: the first warn/block category wins, so a log-only hit never hides one of them.
+    const { enforced: category, logged } = classify(text, guard.on, guard.log, guard.custom);
     if (!category) {
-      const logged = guard.log.size ? detectSensitive(text, { ...opts, enabled: guard.log }) : null;
       text = null;
       // Log-only category: the paste goes through untouched, no overlay; only the category is recorded.
       if (logged) void send({ type: 'aipaste-event', category: logged, action: 'logged' }).catch(() => {});

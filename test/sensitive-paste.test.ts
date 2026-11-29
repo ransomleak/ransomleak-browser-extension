@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { compileCustom } from '../src/detect/custom.ts';
 import { countEmails, detectSensitive, hasCard, hasSecret, luhnValid } from '../src/detect/sensitive-paste.ts';
 
 describe('sensitive paste detection', () => {
@@ -153,7 +154,8 @@ describe('pii, confidential and custom categories', () => {
   });
 
   it('custom keywords are whole-word, case-insensitive; patterns are bounded', async () => {
-    const { hasCustom } = await import('../src/detect/custom.ts');
+    const { hasCustom: has, compileCustom } = await import('../src/detect/custom.ts');
+    const hasCustom = (t: string, k: string[], p: RegExp[], b?: number): boolean => has(t, compileCustom(k, p), b);
     expect(hasCustom('Project Falcon launch', ['Falcon'], [])).toBe(true);
     expect(hasCustom('project falcon launch', ['Falcon'], [])).toBe(true);
     expect(hasCustom('I like falconry', ['Falcon'], [])).toBe(false);
@@ -173,8 +175,8 @@ describe('pii, confidential and custom categories', () => {
     expect(detectSensitive(`key AKIAIOSFODNN7EXAMPLE and ${iban}`)).toBe('secret');
     expect(detectSensitive(`send to ${iban}`)).toBe('pii');
     expect(detectSensitive(`send to ${iban}`, { enabled: new Set(['secret', 'card', 'emails', 'large']) })).toBe(null);
-    expect(detectSensitive('Project Falcon CONFIDENTIAL', { keywords: ['Falcon'] })).toBe('custom');
+    expect(detectSensitive('Project Falcon CONFIDENTIAL', { custom: compileCustom(['Falcon'], []) })).toBe('custom');
     expect(detectSensitive('CONFIDENTIAL memo')).toBe('confidential_doc');
-    expect(detectSensitive('Project Falcon', { keywords: ['Falcon'], enabled: new Set(['secret']) })).toBe(null);
+    expect(detectSensitive('Project Falcon', { custom: compileCustom(['Falcon'], []), enabled: new Set(['secret']) })).toBe(null);
   });
 });

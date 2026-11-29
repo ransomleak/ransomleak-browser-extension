@@ -1,6 +1,6 @@
 // AI tool usage (spec section 9): DAILY COUNTS PER TOOL only. No URL, path, title or content is stored
 // or sent; the host is matched against the directory and dropped.
-import { buildAiToolIndex, DEFAULT_AI_TOOLS, matchAiTool, sanitizeAiTools, type AiToolIndex } from '../detect/ai-tools.ts';
+import { buildAiToolIndex, matchAiTool, toolDirectory, type AiToolIndex } from '../detect/ai-tools.ts';
 import { apiFetch, AuthPausedError, postJson } from './api.ts';
 import { claimOnce, getAuth, getLocal, locked, setLocal, type Policy } from './store.ts';
 
@@ -27,7 +27,7 @@ let memo: { version: string | undefined; raw: unknown; index: AiToolIndex } | nu
 /** The AI tool index for a policy (memoised per policy version). */
 export function indexFor(policy: Policy): AiToolIndex {
   if (memo && memo.version === policy.version && memo.raw === policy.aiTools) return memo.index;
-  const tools = sanitizeAiTools(policy.aiTools) ?? [...DEFAULT_AI_TOOLS];
+  const tools = toolDirectory(policy);
   memo = { version: policy.version, raw: policy.aiTools, index: buildAiToolIndex(tools) };
   return memo.index;
 }

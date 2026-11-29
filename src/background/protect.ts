@@ -1,7 +1,7 @@
 // Extra protection (optional permissions): the AI paste content script registration and its messages,
 // and the popup's "Report this site" call.
 import { parse } from 'tldts';
-import { aiToolMatches, DEFAULT_AI_TOOLS, matchAiTool, sanitizeAiTools } from '../detect/ai-tools.ts';
+import { aiToolMatches, matchAiTool, toolDirectory } from '../detect/ai-tools.ts';
 import { PASTE_CATEGORIES, type PasteCategory } from '../detect/sensitive-paste.ts';
 import { indexFor } from './ai-usage.ts';
 import { isHostname } from '../lib/domain.ts';
@@ -9,7 +9,7 @@ import { AuthPausedError, errorCode, postJson } from './api.ts';
 import { enqueue, flush } from './events.ts';
 import {
   aiDataGuardFor, aiPasteModeOf, claimOnce, extraModeOf, getAuthAndPolicy, getPolicy, sanitizeApprovedAiTools, THROTTLE_MS,
-  type AiDataGuard, type AiPasteMode, type ExtraMode, type Policy,
+  type AiDataGuard, type AiPasteMode, type GuardMode, type ExtraMode, type Policy,
 } from './store.ts';
 
 import { AI_ORIGINS } from '../manifest.ts';
@@ -35,10 +35,9 @@ export async function extraModes(): Promise<{ downloads: ExtraMode; aiPaste: AiP
 }
 
 /** The first approved tool in the AI tool directory and its first usable domain; never anything outside the directory. */
-function approvedTool(policy: Policy): { name: string; url: string } | null {
-  const approved = new Set(sanitizeApprovedAiTools(policy.approvedAiTools));
+function approvedTool(policy: Policy, approved: ReadonlySet<string> = new Set(sanitizeApprovedAiTools(policy.approvedAiTools))): { name: string; url: string } | null {
   if (!approved.size) return null;
-  for (const t of sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS) {
+  for (const t of toolDirectory(policy)) {
     if (!approved.has(t.id)) continue;
     const domain = t.domains.find(isHostname);
     if (domain) return { name: t.name, url: `https://${domain}/` };
@@ -65,7 +64,7 @@ export function aiPasteMatches(policy: Policy): string[] {
   const grantable = new Set(AI_ORIGINS);
   // Approved tools are exempt: no paste guard (and no script) on them.
   const approved = new Set(sanitizeApprovedAiTools(policy.approvedAiTools));
-  const tools = (sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS).filter((t) => !approved.has(t.id));
+  const tools = toolDirectory(policy).filter((t) => !approved.has(t.id));
   return aiToolMatches(tools).filter((m) => grantable.has(m));
 }
 
@@ -131,13 +130,21 @@ export async function aiPasteConfig(
   if (!auth || auth.needsReauth) return { mode: 'off' };
   const mode = aiPasteModeOf(policy.detectors?.aiPaste);
   const tool = mode === 'off' ? null : await aiToolOf(sender, policy);
-  if (!tool || sanitizeApprovedAiTools(policy.approvedAiTools).includes(tool.toolId)) return { mode: 'off' };
-  const name = (sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS).find((t) => t.id === tool.toolId)?.name;
+  const approved = new Set(sanitizeApprovedAiTools(policy.approvedAiTools));
+  if (!tool || approved.has(tool.toolId)) return { mode: 'off' };
+  const name = toolDirectory(policy).find((t) => t.id === tool.toolId)?.name;
   return {
     mode, locale: auth.locale, guard: aiDataGuardFor(policy.aiDataGuard),
     ...(name ? { toolName: name } : {}),
-    ...(approvedTool(policy) ? { approvedTool: true as const } : {}),
+    ...(approvedTool(policy, approved) ? { approvedTool: true as const } : {}),
   };
+}
+
+/** The actions an event may report: 'log' records silently, 'on' follows the detector mode, 'off' records nothing. */
+function allowedActions(catMode: GuardMode, mode: AiPasteMode): string[] {
+  if (catMode === 'log') return ['logged'];
+  if (catMode !== 'on') return [];
+  return mode === 'block' ? ['blocked'] : ['proceeded', 'went_back'];
 }
 
 /**
@@ -152,7 +159,7 @@ export async function aiPasteEvent(msg: { category?: unknown; action?: unknown }
   const category = PASTE_CATEGORIES.find((c) => c === msg.category) as PasteCategory | undefined;
   // Per category: 'log' records silently ('logged'), 'on' follows the detector mode, 'off' records nothing.
   const catMode = category && mode !== 'off' ? aiDataGuardFor(policy.aiDataGuard).categories[category] : 'off';
-  const allowed = catMode === 'log' ? ['logged'] : catMode !== 'on' ? [] : mode === 'block' ? ['blocked'] : ['proceeded', 'went_back'];
+  const allowed = allowedActions(catMode, mode);
   const action = allowed.find((a) => a === msg.action) as 'proceeded' | 'went_back' | 'blocked' | 'logged' | undefined;
   const tool = await aiToolOf(sender, policy);
   if (!category || !action || !tool) return { ok: false };

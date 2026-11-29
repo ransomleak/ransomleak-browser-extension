@@ -2,6 +2,7 @@
 
 import { LOCALES, type Locale } from '../lib/locales.ts';
 import type { Mode } from '../lib/mode.ts';
+import { PASTE_CATEGORIES, type PasteCategory } from '../detect/sensitive-paste.ts';
 
 export { modeOf, type Mode } from '../lib/mode.ts';
 /** One warning/event per domain (or consent app) per 24 h. */
@@ -77,19 +78,17 @@ const APPROVED_TOOL_RE = /^[a-z0-9-]{1,40}$/;
 /** Approved AI tool ids from policy: well-formed strings only, at most 200. */
 export function sanitizeApprovedAiTools(v: unknown): string[] {
   if (!Array.isArray(v)) return [];
-  const out: string[] = [];
+  const out = new Set<string>();
   for (const x of v) {
-    if (typeof x === 'string' && APPROVED_TOOL_RE.test(x) && !out.includes(x)) out.push(x);
-    if (out.length >= 200) break;
+    if (typeof x === 'string' && APPROVED_TOOL_RE.test(x)) out.add(x);
+    if (out.size >= 200) break;
   }
-  return out;
+  return [...out];
 }
 
 export type GuardMode = 'off' | 'log' | 'on';
-export const GUARD_CATEGORIES = ['secret', 'card', 'emails', 'large', 'pii', 'confidential_doc', 'custom'] as const;
-export type GuardCategory = (typeof GUARD_CATEGORIES)[number];
 export interface AiDataGuard {
-  categories: Record<GuardCategory, GuardMode>;
+  categories: Record<PasteCategory, GuardMode>;
   customKeywords: string[];
   customPatterns: { label: string; pattern: string }[];
 }
@@ -99,8 +98,8 @@ const MAX_KEYWORDS = 50, MAX_KEYWORD_LEN = 64, MAX_PATTERNS = 20, MAX_PATTERN_LE
 export function sanitizeAiDataGuard(v: unknown): AiDataGuard {
   const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
   const cats = o['categories'] && typeof o['categories'] === 'object' ? (o['categories'] as Record<string, unknown>) : {};
-  const categories = {} as Record<GuardCategory, GuardMode>;
-  for (const c of GUARD_CATEGORIES) {
+  const categories = {} as Record<PasteCategory, GuardMode>;
+  for (const c of PASTE_CATEGORIES) {
     const m = Object.prototype.hasOwnProperty.call(cats, c) ? cats[c] : undefined;
     categories[c] = m === 'off' || m === 'log' || m === 'on' ? m : c === 'large' ? 'off' : 'on';
   }

@@ -31,11 +31,11 @@ const en = {
   approved: 'Use an approved tool',
 };
 export type MsgKey = keyof typeof en;
-// The newer category phrases fall back to English until each locale has them.
-type NewKey = 'pii' | 'confidential_doc' | 'custom' | 'trust' | 'actionBlock' | 'actionWarn' | 'approved' | `kind_${PasteCategory}`;
-type Table = Record<Exclude<MsgKey, NewKey>, string> & Partial<Record<NewKey, string>>;
+type Table = Record<MsgKey, string>;
+// A locale may lack the newest keys; they fall back to English when the merged tables are built.
+type Locale = Partial<Table>;
 
-const de: Table = {
+const de: Locale = {
   titleWarn: 'Prüfen Sie das, bevor Sie es einfügen',
   titleBlock: 'Dieses Einfügen ist blockiert',
   bodyWarn: 'Der eingefügte Inhalt enthält möglicherweise {what}. Ihr Sicherheitsteam bittet Sie, so etwas nicht mit KI-Tools zu teilen.',
@@ -60,7 +60,7 @@ const de: Table = {
   kind_large: 'einem großen Textblock',
   approved: 'Ein freigegebenes Tool nutzen',
 };
-const fr: Table = {
+const fr: Locale = {
   titleWarn: 'Vérifiez avant de coller',
   titleBlock: 'Ce collage est bloqué',
   bodyWarn: 'Ce contenu peut contenir {what}. Votre équipe de sécurité vous demande de ne pas le partager avec des outils d\'IA.',
@@ -74,7 +74,7 @@ const fr: Table = {
   ok: 'OK',
   learn: 'Pourquoi ? (60 s)',
 };
-const it: Table = {
+const it: Locale = {
   titleWarn: 'Controlla prima di incollare',
   titleBlock: 'Questo incolla è bloccato',
   bodyWarn: 'Questo contenuto potrebbe includere {what}. Il tuo team di sicurezza ti chiede di non condividerlo con strumenti di IA.',
@@ -88,7 +88,7 @@ const it: Table = {
   ok: 'OK',
   learn: 'Scopri perché (60 s)',
 };
-const nl: Table = {
+const nl: Locale = {
   titleWarn: 'Controleer dit voordat je het plakt',
   titleBlock: 'Plakken is geblokkeerd',
   bodyWarn: 'Wat je plakt bevat mogelijk {what}. Je beveiligingsteam vraagt je dit niet met AI-tools te delen.',
@@ -102,7 +102,7 @@ const nl: Table = {
   ok: 'OK',
   learn: 'Waarom? (60 s)',
 };
-const uk: Table = {
+const uk: Locale = {
   titleWarn: 'Перевірте це, перш ніж вставити',
   titleBlock: 'Вставлення заблоковано',
   bodyWarn: 'Те, що ви вставляєте, може містити {what}. Ваша команда безпеки просить не ділитися цим з інструментами ШІ.',
@@ -128,7 +128,8 @@ const uk: Table = {
   approved: 'Скористатися схваленим інструментом',
 };
 
-const ALL: Record<string, Table> = { en, de, fr, it, nl, uk };
+const merged = (l: Locale): Table => ({ ...en, ...l });
+const ALL: Record<string, Table> = { en, de: merged(de), fr: merged(fr), it: merged(it), nl: merged(nl), uk: merged(uk) };
 /** Every locale table, exposed for tests that scan all copy. */
 export const ALL_MESSAGES: Readonly<Record<string, Table>> = ALL;
 
@@ -147,16 +148,15 @@ export function pasteText(category: PasteCategory, block: boolean, locale = 'en'
   const tb = ALL[locale] ?? en;
   return {
     title: block ? tb.titleBlock : tb.titleWarn,
-    body: (block ? tb.bodyBlock : tb.bodyWarn).replace('{what}', tb[category] ?? en[category]),
+    body: (block ? tb.bodyBlock : tb.bodyWarn).replace('{what}', tb[category]),
     cancel: tb.cancel,
     paste: tb.paste,
     ok: tb.ok,
     learn: tb.learn,
-    // fr/it/nl fall back to English for the trust line until they are translated.
-    trust: (tb.trust ?? en.trust)
-      .replace('{kind}', tb[`kind_${category}`] ?? en[`kind_${category}`])
-      .replace('{action}', (block ? tb.actionBlock ?? en.actionBlock : tb.actionWarn ?? en.actionWarn))
+    trust: tb.trust
+      .replace('{kind}', tb[`kind_${category}`])
+      .replace('{action}', (block ? tb.actionBlock : tb.actionWarn))
       .replace('{tool}', tool ?? '{tool}'),
-    approved: tb.approved ?? en.approved,
+    approved: tb.approved,
   };
 }

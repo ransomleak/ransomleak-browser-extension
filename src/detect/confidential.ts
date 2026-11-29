@@ -28,14 +28,15 @@ const PHRASES: readonly string[] = [
   'ściśle tajne', 'tylko do użytku wewnętrznego',
 ];
 
+import { escapeRegExp } from '../lib/regex.ts';
+
 const WHOLE = 4096;
 const END = 2048;
 const EDGE = 300;
 
-const escape = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // Not preceded or followed by a letter, digit or hyphen (so "non-confidential" is not a marking).
 const compile = (list: readonly string[]): RegExp =>
-  new RegExp(`(?<![\\p{L}\\p{N}-])(?:${list.map(escape).join('|')})(?![\\p{L}\\p{N}-])`, 'iu');
+  new RegExp(`(?<![\\p{L}\\p{N}-])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}-])`, 'iu');
 const EDGE_RE = compile(EDGE_WORDS);
 const PHRASE_RE = compile(PHRASES);
 

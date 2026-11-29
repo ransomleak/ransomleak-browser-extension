@@ -5,7 +5,7 @@ import { isStandaloneKind } from '../lesson/content.ts';
 import { recordLesson } from './lesson.ts';
 import { PASTE_CATEGORIES } from '../detect/sensitive-paste.ts';
 import { learnUrl, WARNING_PATH } from './navigation.ts';
-import { claimOnce, getAuth, getPolicy } from './store.ts';
+import { claimOnce, getAuth, getAuthAndPolicy } from './store.ts';
 
 const OPEN_LESSON_MS = 5000;
 export const OPEN_LESSON_KEY = 'lessonOpened';
@@ -26,7 +26,7 @@ export async function openLesson(msg: { kind?: unknown; category?: unknown }, se
     // A drill the admin mapped to this category (else the generic AI paste one) beats the standalone lesson.
     const category = PASTE_CATEGORIES.find((c) => c === msg.category);
     if (category) {
-      const [auth, policy] = await Promise.all([getAuth(), getPolicy()]);
+      const { auth, policy } = await getAuthAndPolicy();
       const jit = policy.jit?.[`browser.ai_sensitive_paste:${category}`] ?? policy.jit?.['browser.ai_sensitive_paste'];
       const drill = learnUrl(auth?.tenantOrigin, jit, policy.links);
       if (drill) {

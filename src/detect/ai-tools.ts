@@ -80,6 +80,9 @@ export function sanitizeAiTools(raw: unknown): AiTool[] | null {
   return out;
 }
 
+/** The AI tool directory for a policy: its own `aiTools` when well-formed, else the built-in copy. */
+export const toolDirectory = (policy: { aiTools?: unknown }): readonly AiTool[] => sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS;
+
 /** Exact-host entries and registrable entries (whose subdomains also match), indexed for the hot path. */
 export interface AiToolIndex { exact: ReadonlyMap<string, string>; subtree: ReadonlyMap<string, string> }
 
