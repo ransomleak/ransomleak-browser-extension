@@ -93,7 +93,7 @@ export interface AiDataGuard {
   customKeywords: string[];
   customPatterns: { label: string; pattern: string }[];
 }
-const MAX_KEYWORDS = 50, MAX_KEYWORD_LEN = 64, MAX_PATTERNS = 20, MAX_PATTERN_LEN = 500, MAX_LABEL_LEN = 64;
+const MAX_KEYWORDS = 50, MAX_KEYWORD_LEN = 64, MAX_PATTERNS = 20, MAX_PATTERN_LEN = 200, MAX_LABEL_LEN = 40;
 
 /** AI data guard policy: unknown categories dropped, missing ones default (all 'on' except 'large'), bad rules dropped. */
 export function sanitizeAiDataGuard(v: unknown): AiDataGuard {
@@ -106,8 +106,13 @@ export function sanitizeAiDataGuard(v: unknown): AiDataGuard {
   }
   const customKeywords: string[] = [];
   if (Array.isArray(o['customKeywords'])) {
-    for (const k of o['customKeywords']) {
-      if (typeof k === 'string' && k.length > 0 && k.length <= MAX_KEYWORD_LEN && customKeywords.length < MAX_KEYWORDS) customKeywords.push(k);
+    const seen = new Set<string>();
+    for (const raw of o['customKeywords']) {
+      if (typeof raw !== 'string' || customKeywords.length >= MAX_KEYWORDS) continue;
+      const k = raw.trim();
+      if (!k || k.length > MAX_KEYWORD_LEN || seen.has(k.toLowerCase())) continue;
+      seen.add(k.toLowerCase());
+      customKeywords.push(k);
     }
   }
   const customPatterns: { label: string; pattern: string }[] = [];

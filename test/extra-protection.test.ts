@@ -402,6 +402,12 @@ describe('approved AI tools and aiDataGuard policy', () => {
     expect(g.customKeywords[0]).toBe('ok');
     expect(g.customPatterns.length).toBe(20);
     expect(g.customPatterns[0]).toEqual({ label: 'L', pattern: '^a+$' });
+    const lim = sanitizeAiDataGuard({
+      customKeywords: ['  Foo ', 'foo', 'FOO', '   ', 'bar'],
+      customPatterns: [{ label: 'a'.repeat(41), pattern: 'x' }, { label: 'a'.repeat(40), pattern: 'y'.repeat(201) }, { label: 'a'.repeat(40), pattern: 'y'.repeat(200) }],
+    });
+    expect(lim.customKeywords).toEqual(['Foo', 'bar']);
+    expect(lim.customPatterns).toEqual([{ label: 'a'.repeat(40), pattern: 'y'.repeat(200) }]);
     expect(sanitizeAiDataGuard('junk').categories.large).toBe('off');
   });
 });
