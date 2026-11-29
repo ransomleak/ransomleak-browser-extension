@@ -29,7 +29,7 @@ export function readGuard(g: unknown): Guard {
     for (const p of o['customPatterns'] as unknown[]) {
       const src = p && typeof p === 'object' ? (p as Record<string, unknown>)['pattern'] : undefined;
       if (typeof src !== 'string') continue;
-      try { patterns.push(new RegExp(src)); } catch { /* not compilable on this device: ignored */ }
+      try { patterns.push(new RegExp(src, 'iu')); } catch { /* not compilable on this device: ignored */ }
     }
   }
   return { on, log, keywords, patterns };

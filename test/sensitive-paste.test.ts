@@ -130,6 +130,9 @@ describe('pii, confidential and custom categories', () => {
     expect(hasPii(phones.join('\n'))).toBe(true);
     expect(hasPii([phones[0], phones[0], phones[0], phones[0], phones[0]].join('\n'))).toBe(false);
     expect(hasPii('Order 2026-11-29 #48213 invoice 774412')).toBe(false);
+    expect(hasPii(['4829104733', '5839201744', '6940312855', '7051423966', '8162534077'].join('\n'))).toBe(false);
+    expect(hasPii(['+44 20 7946 0958', '+44 20 7946 0959', '+44 20 7946 0960', '+44 20 7946 0961', '+44 20 7946 0962'].join('\n'))).toBe(true);
+    expect(hasPii(['tel 4829104733', 'tel 5839201744', 'tel 6940312855', 'tel 7051423966', 'tel 8162534077'].join('\n'))).toBe(true);
   });
 
   it('confidential markings, head and tail only for long texts', async () => {
@@ -139,6 +142,11 @@ describe('pii, confidential and custom categories', () => {
     expect(hasConfidentialMarking('Для службового користування')).toBe(true);
     expect(hasConfidentialMarking('Dokument poufne')).toBe(true);
     expect(hasConfidentialMarking('Weekly team update')).toBe(false);
+    for (const t of ['privileged access review', 'least-privileged roles', 'non-confidential summary', 'cláusula de confidencialidad']) expect(hasConfidentialMarking(t)).toBe(false);
+    const mid = `${'We reviewed the vendor contract terms. '.repeat(20)} The confidentiality clause in paragraph 3 and the confidential annex matter. ${'More notes follow here. '.repeat(20)}`;
+    expect(hasConfidentialMarking(mid)).toBe(false);
+    expect(hasConfidentialMarking(`${'x '.repeat(300)} do not distribute ${'y '.repeat(300)}`)).toBe(true);
+    expect(hasConfidentialMarking('Privileged and confidential: draft')).toBe(true);
     const pad = 'lorem ipsum '.repeat(450);
     expect(hasConfidentialMarking(`${pad} CONFIDENTIAL ${pad}`)).toBe(false);
     expect(hasConfidentialMarking(`${pad} ${pad} Internal only`)).toBe(true);
@@ -150,6 +158,10 @@ describe('pii, confidential and custom categories', () => {
     expect(hasCustom('project falcon launch', ['Falcon'], [])).toBe(true);
     expect(hasCustom('I like falconry', ['Falcon'], [])).toBe(false);
     expect(hasCustom('ticket ACME-1234', [], [/ACME-\d{4}/])).toBe(true);
+    expect(hasCustom('ticket Falcon-12', [], [/(?:ACME|Falcon)-\d+/])).toBe(true);
+    expect(hasCustom('aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab', [], [/(a|aa)+$/])).toBe(false);
+    expect(hasCustom('xab', [], [/((ab))+/])).toBe(false); // quantified group containing a group: skipped
+    expect(hasCustom('x(|b', [], [/[(|]+b/])).toBe(true); // ( and | inside a class do not count
     const t0 = performance.now();
     expect(hasCustom('a'.repeat(30) + 'b', [], [/(a+)+$/])).toBe(false);
     expect(performance.now() - t0).toBeLessThan(100);

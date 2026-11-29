@@ -122,11 +122,25 @@ export function sanitizeAiDataGuard(v: unknown): AiDataGuard {
       if (!p || typeof p !== 'object') continue;
       const { label, pattern } = p as Record<string, unknown>;
       if (typeof label !== 'string' || typeof pattern !== 'string' || !label || !pattern || label.length > MAX_LABEL_LEN || pattern.length > MAX_PATTERN_LEN) continue;
-      try { new RegExp(pattern); } catch { continue; }
+      try { new RegExp(pattern, 'iu'); } catch { continue; } // the content script compiles with 'iu'
       customPatterns.push({ label, pattern });
     }
   }
   return { categories, customKeywords, customPatterns };
+}
+
+/** Legacy categories when the policy has no aiDataGuard (older backend): only the original four, per detectors.aiPaste. */
+const LEGACY_GUARD: AiDataGuard = {
+  categories: { secret: 'on', card: 'on', emails: 'on', large: 'on', pii: 'off', confidential_doc: 'off', custom: 'off' },
+  customKeywords: [],
+  customPatterns: [],
+};
+
+/** The guard to apply: legacy when the policy has none, otherwise the sanitized one (missing categories get spec defaults). */
+export function aiDataGuardFor(v: unknown): AiDataGuard {
+  return v === undefined || v === null
+    ? { ...LEGACY_GUARD, categories: { ...LEGACY_GUARD.categories } }
+    : sanitizeAiDataGuard(v);
 }
 
 // 'went_back' is emitted only by the download and AI paste warnings (and the password-entry warning of earlier versions, still in history).

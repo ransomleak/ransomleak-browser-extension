@@ -191,7 +191,7 @@ describe('sensitive paste into AI tools', () => {
 
   it('config: mode + tenant locale on AI tools only, top frame only', async () => {
     await boot(withMode('block'), GRANTED);
-    expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/c/1'))).toMatchObject({ mode: 'block', locale: 'en', guard: { categories: { pii: 'on', large: 'off' }, customKeywords: [] } });
+    expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/c/1'))).toMatchObject({ mode: 'block', locale: 'en', guard: { categories: { pii: 'off', large: 'on' }, customKeywords: [] } });
     expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://example.com/'))).toEqual({ mode: 'off' });
     expect(await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, tab('https://chatgpt.com/', 3))).toEqual({ mode: 'off' });
   });
@@ -424,5 +424,20 @@ describe('approved AI tools and aiDataGuard policy', () => {
     expect(lim.customKeywords).toEqual(['Foo', 'bar']);
     expect(lim.customPatterns).toEqual([{ label: 'a'.repeat(40), pattern: 'y'.repeat(200) }]);
     expect(sanitizeAiDataGuard('junk').categories.large).toBe('off');
+    // Compile-checked with 'iu': valid only without u is dropped.
+    expect(sanitizeAiDataGuard({ customPatterns: [{ label: 'a', pattern: '\\-' }, { label: 'b', pattern: 'ok' }] }).customPatterns).toEqual([{ label: 'b', pattern: 'ok' }]);
+  });
+
+  it('aiDataGuardFor: absent policy keeps legacy categories; present but partial uses spec defaults', async () => {
+    const { aiDataGuardFor } = await import('../src/background/store.ts');
+    expect(aiDataGuardFor(undefined).categories).toEqual({ secret: 'on', card: 'on', emails: 'on', large: 'on', pii: 'off', confidential_doc: 'off', custom: 'off' });
+    expect(aiDataGuardFor(null).categories.pii).toBe('off');
+    expect(aiDataGuardFor({ categories: { secret: 'log' } }).categories).toEqual({ secret: 'log', card: 'on', emails: 'on', large: 'off', pii: 'on', confidential_doc: 'on', custom: 'on' });
+  });
+
+  it('config without aiDataGuard sends the legacy guard', async () => {
+    await boot({ ...bound, policy: { ...POLICY, detectors: { ...POLICY.detectors, aiPaste: 'warn' } } }, (c) => { c.permissions._granted.origins = [...AI_ORIGINS]; });
+    const r = await sendMessage(chrome.runtime.onMessage, { type: 'aipaste-config' }, { id: 'extid', url: 'https://chatgpt.com/', tab: { id: 7 }, frameId: 0 });
+    expect(r).toMatchObject({ guard: { categories: { large: 'on', pii: 'off' } } });
   });
 });

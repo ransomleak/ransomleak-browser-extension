@@ -102,9 +102,16 @@ function labelled(text: string, label: string, num: string, valid: (d: string) =
 export const MIN_PHONES = 5;
 function countPhones(text: string, stopAt: number): number {
   const seen = new Set<string>();
-  for (const m of text.matchAll(/\+?\d[\d ()-]{7,}\d/g)) {
-    const digits = m[0].replace(/\D/g, '');
+  for (const m of text.matchAll(/\+?\d[\d ().-]{7,}\d/g)) {
+    const raw = m[0];
+    const digits = raw.replace(/\D/g, '');
     if (digits.length < 9 || digits.length > 15) continue;
+    // Phone-shaped only: a leading +, or at least two digit groups, or a phone label just before.
+    // A plain unbroken digit run (order ids, account numbers) never counts on its own.
+    const grouped = /\d[ ().-]+\d/.test(raw);
+    const before = text.slice(Math.max(0, m.index! - 15), m.index);
+    const labelled = /(?:tel|phone|mobile|тел)/iu.test(before);
+    if (!raw.startsWith('+') && !grouped && !labelled) continue;
     seen.add(digits);
     if (seen.size >= stopAt) break;
   }

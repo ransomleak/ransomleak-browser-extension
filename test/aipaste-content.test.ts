@@ -201,6 +201,15 @@ describe('AI paste content script', () => {
       document.querySelector('[data-rl-paste-warning]')?.remove();
     });
 
+    it('custom patterns compile case-insensitive', async () => {
+      const g = cats({});
+      g.customKeywords = [];
+      g.customPatterns = [{ label: 'p', pattern: 'falcon' }];
+      const { ta } = await setup('warn', true, g);
+      expect(paste(ta, 'Project FALCON').defaultPrevented).toBe(true);
+      document.querySelector('[data-rl-paste-warning]')?.remove();
+    });
+
     it('a pattern the device cannot compile is ignored', async () => {
       const g = cats({});
       g.customPatterns = [{ label: 'bad', pattern: '(' }];
