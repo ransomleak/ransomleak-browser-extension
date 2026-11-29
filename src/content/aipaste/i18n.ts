@@ -18,10 +18,21 @@ const en = {
   paste: 'Paste anyway',
   ok: 'OK',
   learn: 'Learn why (60 s)',
+  trust: 'Your organization sees only that {kind} was {action} on {tool} — never what you pasted.',
+  actionBlock: 'stopped',
+  actionWarn: 'flagged',
+  kind_secret: 'a password or key',
+  kind_card: 'a card number',
+  kind_pii: 'personal data',
+  kind_confidential_doc: 'a document marked confidential',
+  kind_custom: 'a company keyword',
+  kind_emails: 'a list of email addresses',
+  kind_large: 'a large block of text',
+  approved: 'Use an approved tool',
 };
 export type MsgKey = keyof typeof en;
 // The newer category phrases fall back to English until each locale has them.
-type NewKey = 'pii' | 'confidential_doc' | 'custom';
+type NewKey = 'pii' | 'confidential_doc' | 'custom' | 'trust' | 'actionBlock' | 'actionWarn' | 'approved' | `kind_${PasteCategory}`;
 type Table = Record<Exclude<MsgKey, NewKey>, string> & Partial<Record<NewKey, string>>;
 
 const de: Table = {
@@ -37,6 +48,17 @@ const de: Table = {
   paste: 'Trotzdem einfügen',
   ok: 'OK',
   learn: 'Mehr erfahren (60 s)',
+  trust: 'Ihre Organisation erfährt nur, dass das Einfügen von {kind} bei {tool} {action} wurde – nie, was Sie eingefügt haben.',
+  actionBlock: 'gestoppt',
+  actionWarn: 'markiert',
+  kind_secret: 'einem Passwort oder Schlüssel',
+  kind_card: 'einer Kartennummer',
+  kind_pii: 'personenbezogenen Daten',
+  kind_confidential_doc: 'einem als vertraulich markierten Dokument',
+  kind_custom: 'einem Firmen-Stichwort',
+  kind_emails: 'einer Liste von E-Mail-Adressen',
+  kind_large: 'einem großen Textblock',
+  approved: 'Ein freigegebenes Tool nutzen',
 };
 const fr: Table = {
   titleWarn: 'Vérifiez avant de coller',
@@ -93,6 +115,17 @@ const uk: Table = {
   paste: 'Усе одно вставити',
   ok: 'OK',
   learn: 'Чому це небезпечно (60 с)',
+  trust: 'Ваша організація бачить лише, що вставлення {kind} у {tool} було {action} — але ніколи те, що ви вставили.',
+  actionBlock: 'зупинено',
+  actionWarn: 'позначено',
+  kind_secret: 'пароля чи ключа',
+  kind_card: 'номера картки',
+  kind_pii: 'персональних даних',
+  kind_confidential_doc: 'документа з позначкою «конфіденційно»',
+  kind_custom: 'ключового слова компанії',
+  kind_emails: 'списку адрес електронної пошти',
+  kind_large: 'великого блоку тексту',
+  approved: 'Скористатися схваленим інструментом',
 };
 
 const ALL: Record<string, Table> = { en, de, fr, it, nl, uk };
@@ -106,9 +139,9 @@ export function pickLocale(tenant?: string | null, browser?: string | null): str
   return 'en';
 }
 
-export interface PasteText { title: string; body: string; cancel: string; paste: string; ok: string; learn: string }
+export interface PasteText { title: string; body: string; cancel: string; paste: string; ok: string; learn: string; trust: string; approved: string }
 
-export function pasteText(category: PasteCategory, block: boolean, locale = 'en'): PasteText {
+export function pasteText(category: PasteCategory, block: boolean, locale = 'en', tool?: string): PasteText {
   const tb = ALL[locale] ?? en;
   return {
     title: block ? tb.titleBlock : tb.titleWarn,
@@ -117,5 +150,11 @@ export function pasteText(category: PasteCategory, block: boolean, locale = 'en'
     paste: tb.paste,
     ok: tb.ok,
     learn: tb.learn,
+    // fr/it/nl fall back to English for the trust line until they are translated.
+    trust: (tb.trust ?? en.trust)
+      .replace('{kind}', tb[`kind_${category}`] ?? en[`kind_${category}`])
+      .replace('{action}', (block ? tb.actionBlock ?? en.actionBlock : tb.actionWarn ?? en.actionWarn))
+      .replace('{tool}', tool ?? '{tool}'),
+    approved: tb.approved ?? en.approved,
   };
 }

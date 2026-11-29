@@ -9,7 +9,7 @@ import { pasteText, pickLocale, type PasteText } from './i18n.ts';
 
 export type PasteMode = 'warn' | 'block' | 'off';
 export type GuardMode = 'off' | 'log' | 'on';
-export interface PasteConfig { mode: PasteMode; locale?: string }
+export interface PasteConfig { mode: PasteMode; locale?: string; toolName?: string; approvedTool?: boolean }
 interface Guard { on: Set<PasteCategory>; log: Set<PasteCategory>; keywords: string[]; patterns: RegExp[] }
 
 /** The guard from the background config. Without one (older background), every category is on. */
@@ -48,7 +48,7 @@ export function editableTarget(t: EventTarget | null): HTMLElement | null {
 }
 
 /** Builds the overlay in a closed shadow root. No innerHTML: AI tool pages may enforce Trusted Types. */
-export function showOverlay(doc: Document, text: PasteText, block: boolean, lang: string, onChoice: (c: Choice) => void, onLearn?: () => void): HTMLElement {
+export function showOverlay(doc: Document, text: PasteText, block: boolean, lang: string, onChoice: (c: Choice) => void, onLearn?: () => void, onApproved?: () => void): HTMLElement {
   const host = doc.createElement('div');
   host.setAttribute('data-rl-paste-warning', '');
   const root = host.attachShadow({ mode: 'closed' });
@@ -85,7 +85,20 @@ export function showOverlay(doc: Document, text: PasteText, block: boolean, lang
   };
   const primary = mk('back', block ? text.ok : text.cancel, 'cancel');
   if (!block) mk('cont', text.paste, 'paste');
-  card.append(brandMark(doc, 'compact'), h, p, actions);
+  const trust = doc.createElement('p');
+  trust.className = 'trust';
+  trust.textContent = text.trust;
+  card.append(brandMark(doc, 'compact'), h, p, trust, actions);
+  if (block && onApproved) {
+    // Block mode only: the way forward is the organization's approved tool, opened by the background (never a URL from the page).
+    const ap = doc.createElement('button');
+    ap.type = 'button';
+    ap.className = 'cont';
+    ap.textContent = text.approved;
+    ap.dataset['action'] = 'approved';
+    ap.addEventListener('click', onApproved);
+    actions.append(ap);
+  }
   if (onLearn) {
     // Quiet text link after the choices; opens the lesson and leaves the overlay and its choices as they are.
     const learn = doc.createElement('button');
@@ -184,8 +197,10 @@ export function install(
         record('went_back');
       }
     };
-    const show = (): HTMLElement => showOverlay(doc, pasteText(category, block, lang), block, lang, choose,
-      () => { void send({ type: 'open-lesson', kind: 'aipaste' }).catch(() => console.warn('RansomLeak: could not open the lesson')); });
+    const tool = config.toolName ?? doc.location?.hostname ?? '';
+    const show = (): HTMLElement => showOverlay(doc, pasteText(category, block, lang, tool), block, lang, choose,
+      () => { void send({ type: 'open-lesson', kind: 'aipaste', category }).catch(() => console.warn('RansomLeak: could not open the lesson')); },
+      config.approvedTool ? () => { void send({ type: 'open-approved-tool' }).catch(() => console.warn('RansomLeak: could not open the approved tool')); } : undefined);
     pending = { host: show(), reshow: () => { if (pending) pending.host = show(); } };
   };
   doc.addEventListener('paste', onPaste, true);
@@ -196,7 +211,12 @@ export function install(
 
   return (send({ type: 'aipaste-config' }) as Promise<PasteConfig | undefined>).then((c) => {
     if (c && (c.mode === 'warn' || c.mode === 'block')) {
-      config = { mode: c.mode, locale: typeof c.locale === 'string' ? c.locale : undefined };
+      config = {
+        mode: c.mode,
+        locale: typeof c.locale === 'string' ? c.locale : undefined,
+        toolName: typeof c.toolName === 'string' && c.toolName ? c.toolName.slice(0, 100) : undefined,
+        approvedTool: c.approvedTool === true,
+      };
       guard = readGuard((c as { guard?: unknown }).guard);
     }
     return dispose;

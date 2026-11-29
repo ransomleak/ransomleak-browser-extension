@@ -4,6 +4,7 @@ import { parse } from 'tldts';
 import { aiToolMatches, DEFAULT_AI_TOOLS, matchAiTool, sanitizeAiTools } from '../detect/ai-tools.ts';
 import { PASTE_CATEGORIES, type PasteCategory } from '../detect/sensitive-paste.ts';
 import { indexFor } from './ai-usage.ts';
+import { isHostname } from '../lib/domain.ts';
 import { AuthPausedError, errorCode, postJson } from './api.ts';
 import { enqueue, flush } from './events.ts';
 import {
@@ -21,12 +22,38 @@ export const AIPASTE_SCRIPT_ID = 'rl-aipaste';
 /** Built as a self-contained IIFE next to the manifest (vite.config.ts). */
 export const AIPASTE_SCRIPT_FILE = 'content-aipaste.js';
 
-export async function extraModes(): Promise<{ downloads: ExtraMode; aiPaste: AiPasteMode }> {
+export async function extraModes(): Promise<{ downloads: ExtraMode; aiPaste: AiPasteMode; aiGuardLog?: true }> {
   const p = await getPolicy();
+  const aiPaste = aiPasteModeOf(p.detectors?.aiPaste);
+  // "Report only": some category records silently. Only while the detector itself is on (off records nothing).
+  const reportOnly = aiPaste !== 'off' && Object.values(aiDataGuardFor(p.aiDataGuard).categories).includes('log');
   return {
     downloads: extraModeOf(p.detectors?.downloads),
-    aiPaste: aiPasteModeOf(p.detectors?.aiPaste),
+    aiPaste,
+    ...(reportOnly ? { aiGuardLog: true as const } : {}),
   };
+}
+
+/** The first approved tool in the AI tool directory and its first usable domain; never anything outside the directory. */
+function approvedTool(policy: Policy): { name: string; url: string } | null {
+  const approved = new Set(sanitizeApprovedAiTools(policy.approvedAiTools));
+  if (!approved.size) return null;
+  for (const t of sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS) {
+    if (!approved.has(t.id)) continue;
+    const domain = t.domains.find(isHostname);
+    if (domain) return { name: t.name, url: `https://${domain}/` };
+  }
+  return null;
+}
+
+/** 'open-approved-tool' from the AI paste content script: opens the organization's approved tool in a new tab. */
+export async function openApprovedTool(sender: chrome.runtime.MessageSender): Promise<{ ok: boolean }> {
+  const { auth, policy } = await getAuthAndPolicy();
+  if (!auth || auth.needsReauth || typeof sender.tab?.id !== 'number' || sender.frameId !== 0) return { ok: false };
+  const tool = approvedTool(policy);
+  if (!tool) return { ok: false };
+  await chrome.tabs.create({ url: tool.url });
+  return { ok: true };
 }
 
 /**
@@ -97,13 +124,20 @@ async function aiToolOf(sender: chrome.runtime.MessageSender, policy: Policy): P
  * 'aipaste-config' from the content script: the mode, tenant locale and the per-category guard (modes,
  * custom keywords and patterns). Never anything about the page.
  */
-export async function aiPasteConfig(sender: chrome.runtime.MessageSender): Promise<{ mode: AiPasteMode; locale?: string; guard?: AiDataGuard }> {
+export async function aiPasteConfig(
+  sender: chrome.runtime.MessageSender,
+): Promise<{ mode: AiPasteMode; locale?: string; guard?: AiDataGuard; toolName?: string; approvedTool?: true }> {
   const { auth, policy } = await getAuthAndPolicy();
   if (!auth || auth.needsReauth) return { mode: 'off' };
   const mode = aiPasteModeOf(policy.detectors?.aiPaste);
   const tool = mode === 'off' ? null : await aiToolOf(sender, policy);
   if (!tool || sanitizeApprovedAiTools(policy.approvedAiTools).includes(tool.toolId)) return { mode: 'off' };
-  return { mode, locale: auth.locale, guard: aiDataGuardFor(policy.aiDataGuard) };
+  const name = (sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS).find((t) => t.id === tool.toolId)?.name;
+  return {
+    mode, locale: auth.locale, guard: aiDataGuardFor(policy.aiDataGuard),
+    ...(name ? { toolName: name } : {}),
+    ...(approvedTool(policy) ? { approvedTool: true as const } : {}),
+  };
 }
 
 /**

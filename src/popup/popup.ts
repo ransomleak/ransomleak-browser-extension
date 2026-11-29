@@ -29,7 +29,7 @@ export interface PopupInfo {
   tenantOrigin: string;
   locale: string;
   /** Extra-protection detector modes (policy); absent from older workers. */
-  extra?: { downloads?: string; aiPaste?: string };
+  extra?: { downloads?: string; aiPaste?: string; aiGuardLog?: boolean };
   /** Stored open assigned training (GET /me/todo); null before the first sync, absent from older workers. */
   todo?: { items?: unknown; total?: unknown } | null;
   /** The admin lets employees turn on training reminders; absent from older workers. */
@@ -586,6 +586,7 @@ export async function run(doc: Document, deps: Deps): Promise<void> {
   if (reminders) main.append(reminders);
   const extra = await renderExtra(doc, info, str, deps);
   if (extra) main.append(extra);
+  if (info.extra?.aiGuardLog === true) main.append(el(doc, 'p', str['pop_ai_guard_log'], 'ai-guard-note'));
   let tabUrl: string | undefined;
   try { tabUrl = await deps.activeTabUrl(); } catch { tabUrl = undefined; }
   main.append(renderReport(doc, reportableHost(tabUrl), str, deps.send));

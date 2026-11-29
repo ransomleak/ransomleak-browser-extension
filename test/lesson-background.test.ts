@@ -156,4 +156,60 @@ describe('lesson background', () => {
     expect(lessons()).toHaveLength(1);
     expect(lessons()[0]).toMatchObject({ domain: 'acrne.com', value: 'download' });
   });
+
+  describe('AI paste category drills and approved tool', () => {
+    const cs = { id: 'extid', url: 'https://chatgpt.com/c/1', tab: { id: 3 }, frameId: 0 };
+    const withPolicy = (extra: Record<string, unknown>) => ({ ...bound, policy: { ...POLICY, detectors: { ...POLICY.detectors, aiPaste: 'block' }, ...extra } });
+    const created = () => (chrome.tabs.create as any).mock.calls.map((c: any[]) => c[0].url as string);
+
+    it('open-lesson aipaste+category opens the mapped drill for pii, via the safe training URL', async () => {
+      await boot(withPolicy({ jit: { 'browser.ai_sensitive_paste:pii': { exerciseId: 'ex-pii', title: 'T', path: '/app/learn/ex-pii' } } }));
+      expect(await send(chrome.runtime.onMessage, { type: 'open-lesson', kind: 'aipaste', category: 'pii' }, cs)).toEqual({ ok: true });
+      expect(created()).toEqual(['https://acme.ransomleak.com/app/learn/ex-pii']);
+    });
+    it('falls back to the generic aipaste key, then to the standalone lesson', async () => {
+      await boot(withPolicy({ jit: { 'browser.ai_sensitive_paste': { exerciseId: 'gen', path: '/app/learn/gen' } } }));
+      await send(chrome.runtime.onMessage, { type: 'open-lesson', kind: 'aipaste', category: 'card' }, cs);
+      expect(created()).toEqual(['https://acme.ransomleak.com/app/learn/gen']);
+      await boot(withPolicy({ jit: { 'browser.ai_sensitive_paste:pii': { exerciseId: 'ex-pii', path: '/app/learn/ex-pii' } } }));
+      await send(chrome.runtime.onMessage, { type: 'open-lesson', kind: 'aipaste', category: 'card' }, cs);
+      expect(created()).toEqual([`${WARNING}?lesson=aipaste&d=chatgpt.com&l=en`]);
+    });
+    it('an unsafe jit path is not opened; unknown category uses the standalone lesson', async () => {
+      await boot(withPolicy({ jit: { 'browser.ai_sensitive_paste:pii': { path: 'https://evil.example/x' } } }));
+      await send(chrome.runtime.onMessage, { type: 'open-lesson', kind: 'aipaste', category: 'pii' }, cs);
+      expect(created().some((u: string) => u.includes('evil'))).toBe(false);
+      expect(created()).toEqual([`${WARNING}?lesson=aipaste&d=chatgpt.com&l=en`]);
+      await send(chrome.runtime.onMessage, { type: 'open-lesson', kind: 'aipaste', category: '../x' }, { ...cs, tab: { id: 4 } });
+      expect(created()[1]).toBe(`${WARNING}?lesson=aipaste&d=chatgpt.com&l=en`);
+    });
+
+    const TOOLS = [{ id: 'chatgpt', name: 'ChatGPT', domains: ['chatgpt.com'] }, { id: 'acme-ai', name: 'Acme AI', domains: ['ai.acme.test', 'acme.test'] }];
+    it('config reports an approved tool only when one resolves; open-approved-tool opens https on its first domain', async () => {
+      await boot(withPolicy({ aiTools: TOOLS }));
+      expect(await send(chrome.runtime.onMessage, { type: 'aipaste-config' }, cs)).not.toHaveProperty('approvedTool');
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: false });
+      await boot(withPolicy({ aiTools: TOOLS, approvedAiTools: ['acme-ai'] }));
+      expect(await send(chrome.runtime.onMessage, { type: 'aipaste-config' }, cs)).toMatchObject({ mode: 'block', approvedTool: true, toolName: 'ChatGPT' });
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: true });
+      expect(created()).toEqual(['https://ai.acme.test/']);
+    });
+    it('an approved id missing from the directory, or a bad domain, opens nothing; extension pages cannot trigger it', async () => {
+      await boot(withPolicy({ aiTools: TOOLS, approvedAiTools: ['ghost'] }));
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: false });
+      await boot(withPolicy({ aiTools: [{ id: 'bad', name: 'Bad', domains: ['evil.test/path?x', 'ok.test'] }], approvedAiTools: ['bad'] }));
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: true });
+      expect(created()).toEqual(['https://ok.test/']);
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, fromPage)).toBeUndefined();
+    });
+    it('popup-info flags aiGuardLog only when a category is log and the detector is on', async () => {
+      const popup = { id: 'extid', url: 'chrome-extension://extid/src/popup/popup.html' };
+      await boot(withPolicy({ aiDataGuard: { categories: { pii: 'log' } } }));
+      expect(await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup)).toMatchObject({ extra: { aiPaste: 'block', aiGuardLog: true } });
+      await boot(withPolicy({ aiDataGuard: { categories: { pii: 'on' } } }));
+      expect((await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup) as any).extra).not.toHaveProperty('aiGuardLog');
+      await boot(withPolicy({}));
+      expect((await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup) as any).extra).not.toHaveProperty('aiGuardLog');
+    });
+  });
 });

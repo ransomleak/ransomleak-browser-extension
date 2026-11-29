@@ -24,9 +24,9 @@ function paste(target: EventTarget, text: string): Event {
   return e;
 }
 let disposers: (() => void)[] = [];
-async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown) {
+async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown, extra: Record<string, unknown> = {}) {
   document.body.innerHTML = '<textarea id="t">ab</textarea><div id="ce" contenteditable="true"></div><input id="pw" type="password">';
-  const send = vi.fn(async (m: unknown) => ((m as { type: string }).type === 'aipaste-config' ? { mode, locale: 'en', ...(guard ? { guard } : {}) } : { ok: true }));
+  const send = vi.fn(async (m: unknown) => ((m as { type: string }).type === 'aipaste-config' ? { mode, locale: 'en', ...(guard ? { guard } : {}), ...extra } : { ok: true }));
   disposers.push(await install(document, send, 'en-US', () => trusted));
   const ta = document.getElementById('t') as HTMLTextAreaElement;
   ta.setSelectionRange(1, 1);
@@ -103,7 +103,7 @@ describe('AI paste content script', () => {
     expect(learn.textContent).toBe('Learn why (60 s)');
     learn.click();
     await flush();
-    expect(send).toHaveBeenLastCalledWith({ type: 'open-lesson', kind: 'aipaste' });
+    expect(send).toHaveBeenLastCalledWith({ type: 'open-lesson', kind: 'aipaste', category: 'secret' });
     expect(root.querySelector('[data-action=paste]')).toBeTruthy();
     expect(root.querySelector('[data-action=cancel]')).toBeTruthy();
     expect(ta.value).toBe('ab');
@@ -120,7 +120,7 @@ describe('AI paste content script', () => {
     expect(learn).toBeTruthy();
     learn.click();
     await flush();
-    expect(send).toHaveBeenLastCalledWith({ type: 'open-lesson', kind: 'aipaste' });
+    expect(send).toHaveBeenLastCalledWith({ type: 'open-lesson', kind: 'aipaste', category: 'secret' });
   });
 
   it('warns without page data when open-lesson fails', async () => {
@@ -215,6 +215,60 @@ describe('AI paste content script', () => {
       g.customPatterns = [{ label: 'bad', pattern: '(' }];
       const { ta } = await setup('warn', true, g);
       expect(paste(ta, 'hello world').defaultPrevented).toBe(false);
+    });
+  });
+
+  describe('trust line and approved tool', () => {
+    const BANNED = /violation|monitor|DLP|incident/i;
+    it('states the organization never sees what was pasted, per category and action', async () => {
+      const shadow = captureShadow();
+      const { ta } = await setup('block', true, undefined, { toolName: 'ChatGPT' });
+      paste(ta, SECRET);
+      const t = shadow()!.querySelector('.trust')!.textContent!;
+      expect(t).toBe('Your organization sees only that a password or key was stopped on ChatGPT — never what you pasted.');
+      expect(t).toContain('never what you pasted');
+    });
+    it('warn mode says flagged', async () => {
+      const shadow = captureShadow();
+      const { ta } = await setup('warn', true, undefined, { toolName: 'Claude' });
+      paste(ta, SECRET);
+      expect(shadow()!.querySelector('.trust')!.textContent).toContain('was flagged on Claude');
+    });
+    it('names all seven kinds in en and has no banned wording in en, uk or de', () => {
+      const kinds = ['secret', 'card', 'pii', 'confidential_doc', 'custom', 'emails', 'large'] as const;
+      const en = kinds.map((c) => pasteText(c, true, 'en').trust.replace('{tool}', 'X'));
+      expect(en.join('|')).toContain('a card number');
+      expect(en.join('|')).toContain('a company keyword');
+      for (const loc of ['en', 'uk', 'de']) {
+        for (const c of kinds) for (const b of [true, false]) {
+          const t = pasteText(c, b, loc, 'Tool');
+          expect(Object.values(t).join(' ')).not.toMatch(BANNED);
+        }
+      }
+      expect(pasteText('card', true, 'uk', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
+      expect(pasteText('card', true, 'de', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
+    });
+    it('block mode has no approved-tool button without an approval', async () => {
+      const shadow = captureShadow();
+      const { ta } = await setup('block');
+      paste(ta, SECRET);
+      expect(shadow()!.querySelector('[data-action=approved]')).toBeNull();
+    });
+    it('block mode offers the approved tool when the background reports one; it asks the background to open it', async () => {
+      const shadow = captureShadow();
+      const { send, ta } = await setup('block', true, undefined, { approvedTool: true });
+      paste(ta, SECRET);
+      const btn = shadow()!.querySelector('[data-action=approved]') as HTMLButtonElement;
+      expect(btn.textContent).toBe('Use an approved tool');
+      btn.click();
+      await flush();
+      expect(send).toHaveBeenLastCalledWith({ type: 'open-approved-tool' });
+    });
+    it('warn mode never shows the approved-tool button', async () => {
+      const shadow = captureShadow();
+      const { ta } = await setup('warn', true, undefined, { approvedTool: true });
+      paste(ta, SECRET);
+      expect(shadow()!.querySelector('[data-action=approved]')).toBeNull();
     });
   });
 });

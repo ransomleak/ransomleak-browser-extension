@@ -8,7 +8,7 @@ import { flush } from './events.ts';
 import { ensureAlarms, sendHeartbeat } from './heartbeat.ts';
 import { handleDownloadWarning, wireDownloads } from './downloads.ts';
 import {
-  aiPasteConfig, aiPasteEvent, extraModes, removeLegacyPasswordScript, siteReport, syncAiPasteScript,
+  aiPasteConfig, aiPasteEvent, extraModes, openApprovedTool, removeLegacyPasswordScript, siteReport, syncAiPasteScript,
 } from './protect.ts';
 import { forgetTab, handleWarning, WARNING_PATH, onBeforeNavigate, onCommitted, onTabUpdated, pruneThrottle } from './navigation.ts';
 import { lessonDone, openLesson } from './standalone-lesson.ts';
@@ -120,6 +120,9 @@ async function handleMessage(msg: Msg, sender: chrome.runtime.MessageSender): Pr
     case 'aipaste-event':
       if (!sender.tab || fromExtensionPage) return undefined;
       return aiPasteEvent(msg as { category?: unknown; action?: unknown }, sender);
+    case 'open-approved-tool':
+      if (!sender.tab || fromExtensionPage) return undefined;
+      return openApprovedTool(sender);
     case 'bind-start':
       if (!fromExtensionPage) return undefined;
       await openBind(true);
@@ -138,7 +141,7 @@ async function handleMessage(msg: Msg, sender: chrome.runtime.MessageSender): Pr
     }
     case 'open-lesson':
       if (!sender.tab || fromExtensionPage) return undefined;
-      return openLesson(msg as { kind?: unknown }, sender);
+      return openLesson(msg as { kind?: unknown; category?: unknown }, sender);
     case 'lesson-done':
       return fromExtensionPage ? lessonDone(msg as { kind?: unknown; domain?: unknown }) : undefined;
     case 'consent':

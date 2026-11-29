@@ -96,6 +96,7 @@
   "pop_extra_denied": "Extra protection stays off. You can turn it on here any time.",
   "pop_weekly_one": "This week the extension protected you once.",
   "pop_weekly": "This week the extension protected you {n} times.",
+  "pop_ai_guard_log": "AI data guard: report only. Your organization is told when sensitive data is pasted into an AI tool, but the paste is not stopped.",
   "pop_extra_title": "Extra protection",
   "pop_summary": "{n} events",
   "pop_summary_one": "1 event",

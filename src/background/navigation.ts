@@ -304,7 +304,7 @@ function fromWarningPage(sender: chrome.runtime.MessageSender): number | null {
   return sender.tab.id;
 }
 
-function learnUrl(
+export function learnUrl(
   origin: string | undefined,
   entry: { exerciseId?: unknown; path?: unknown } | undefined,
   links: unknown,

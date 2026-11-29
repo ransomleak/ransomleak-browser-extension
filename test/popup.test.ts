@@ -529,4 +529,23 @@ describe('popup activity disclosure', () => {
     await flush();
     expect(toggle().getAttribute('aria-expanded')).toBe('true');
   });
+
+  describe('AI data guard report-only line', () => {
+    it('shown when the background says a category is report-only; absent otherwise', async () => {
+      await mount({ ...INFO, extra: { downloads: 'warn', aiPaste: 'warn', aiGuardLog: true } });
+      expect($('.ai-guard-note')!.textContent).toBe(en.pop_ai_guard_log);
+      expect(en.pop_ai_guard_log).not.toMatch(/violation|monitor|DLP|incident/i);
+      await mount({ ...INFO, extra: { downloads: 'warn', aiPaste: 'warn' } });
+      expect($('.ai-guard-note')).toBeNull();
+    });
+    it('uk and de have their own wording without banned words', async () => {
+      const uk = (await import('../src/lib/i18n/uk.json')).default as Record<string, string>;
+      const de = (await import('../src/lib/i18n/de.json')).default as Record<string, string>;
+      for (const t of [uk, de]) {
+        expect(t['pop_ai_guard_log']).toBeTruthy();
+        expect(t['pop_ai_guard_log']).not.toBe(en.pop_ai_guard_log);
+        expect(t['pop_ai_guard_log']).not.toMatch(/violation|monitor|DLP|incident/i);
+      }
+    });
+  });
 });
