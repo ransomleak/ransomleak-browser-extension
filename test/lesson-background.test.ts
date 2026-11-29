@@ -202,14 +202,21 @@ describe('lesson background', () => {
       expect(created()).toEqual(['https://ok.test/']);
       expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, fromPage)).toBeUndefined();
     });
-    it('popup-info flags aiGuardLog only when a category is log and the detector is on', async () => {
+    it('popup-info flags aiGuardLog only when a category is log, the detector is on and the AI host permission is granted', async () => {
       const popup = { id: 'extid', url: 'chrome-extension://extid/src/popup/popup.html' };
+      const { AI_ORIGINS } = await import('../src/background/protect.ts');
+      const grant = (c: ChromeStub) => { c.permissions._granted.origins = [...AI_ORIGINS]; };
+      const extra = async () => (await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup) as any).extra;
+      await boot(withPolicy({ aiDataGuard: { categories: { pii: 'log' } } }), grant);
+      expect(await extra()).toMatchObject({ aiPaste: 'block', aiGuardLog: true });
       await boot(withPolicy({ aiDataGuard: { categories: { pii: 'log' } } }));
-      expect(await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup)).toMatchObject({ extra: { aiPaste: 'block', aiGuardLog: true } });
-      await boot(withPolicy({ aiDataGuard: { categories: { pii: 'on' } } }));
-      expect((await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup) as any).extra).not.toHaveProperty('aiGuardLog');
-      await boot(withPolicy({}));
-      expect((await send(chrome.runtime.onMessage, { type: 'popup-info' }, popup) as any).extra).not.toHaveProperty('aiGuardLog');
+      expect(await extra()).not.toHaveProperty('aiGuardLog'); // permission not granted
+      await boot({ ...bound, policy: { ...POLICY, detectors: { ...POLICY.detectors, aiPaste: 'off' }, aiDataGuard: { categories: { pii: 'log' } } } }, grant);
+      expect(await extra()).not.toHaveProperty('aiGuardLog'); // detector off
+      await boot(withPolicy({ aiDataGuard: { categories: { pii: 'on' } } }), grant);
+      expect(await extra()).not.toHaveProperty('aiGuardLog');
+      await boot(withPolicy({}), grant);
+      expect(await extra()).not.toHaveProperty('aiGuardLog');
     });
   });
 });

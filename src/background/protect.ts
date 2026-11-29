@@ -25,8 +25,11 @@ export const AIPASTE_SCRIPT_FILE = 'content-aipaste.js';
 export async function extraModes(): Promise<{ downloads: ExtraMode; aiPaste: AiPasteMode; aiGuardLog?: true }> {
   const p = await getPolicy();
   const aiPaste = aiPasteModeOf(p.detectors?.aiPaste);
-  // "Report only": some category records silently. Only while the detector itself is on (off records nothing).
-  const reportOnly = aiPaste !== 'off' && Object.values(aiDataGuardFor(p.aiDataGuard).categories).includes('log');
+  // "Report only": some category records silently. Only while the detector is on and the AI host
+  // permission is granted (without either, the paste script never runs, so nothing is reported).
+  const reportOnly = aiPaste !== 'off'
+    && Object.values(aiDataGuardFor(p.aiDataGuard).categories).includes('log')
+    && (await chrome.permissions?.contains?.({ origins: AI_ORIGINS }).catch(() => false)) === true;
   return {
     downloads: extraModeOf(p.detectors?.downloads),
     aiPaste,
