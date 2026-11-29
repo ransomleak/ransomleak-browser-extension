@@ -1,13 +1,10 @@
 // Sensitive paste into AI tools (registered dynamically, only on AI tool hosts, only while the optional
 // host permission is granted and the admin turned the detector on). Isolated world, top frame only.
 // The pasted text is checked here, in the page, and is never stored, logged or sent off the device. Only the
-// category enum and the person's choice (or `logged`) go to the background as events. Tenant custom regex
-// patterns are the one exception to "checked here": a pattern can backtrack catastrophically and a RegExp
-// cannot be interrupted, so the text is handed in memory to the extension's own service worker, which runs
-// the patterns in a terminable Web Worker (offscreen document) and answers with a boolean only.
+// category enum and the person's choice (or `logged`) go to the background as events. Tenant custom patterns
+// run here too: they pass the strict safe-pattern rule and see at most CUSTOM_SCAN_CHARS characters.
 import { classify, PASTE_CATEGORIES, type PasteCategory } from '../../detect/sensitive-paste.ts';
-import { compileCustom, CUSTOM_SCAN_CHARS, type CompiledCustom } from '../../detect/custom.ts';
-import { CONTENT_MARGIN_MS, patternDeadlineMs } from '../../lib/pattern-deadline.ts';
+import { compileCustom, type CompiledCustom } from '../../detect/custom.ts';
 import { brandMark } from '../../lib/brand.ts';
 import { OVERLAY_CSS } from '../overlay-style.ts';
 import { pasteText, pickLocale, type PasteText } from './i18n.ts';
@@ -28,12 +25,11 @@ export function readGuard(g: unknown): Guard {
     if (m === 'log') log.add(c);
   }
   const keywords = Array.isArray(o?.['customKeywords']) ? (o['customKeywords'] as unknown[]).filter((k): k is string => typeof k === 'string' && k.length > 0) : [];
-  const patterns: RegExp[] = [];
+  const patterns: string[] = [];
   if (Array.isArray(o?.['customPatterns'])) {
     for (const p of o['customPatterns'] as unknown[]) {
       const src = p && typeof p === 'object' ? (p as Record<string, unknown>)['pattern'] : undefined;
-      if (typeof src !== 'string') continue;
-      try { patterns.push(new RegExp(src, 'iu')); } catch { /* not compilable on this device: ignored */ }
+      if (typeof src === 'string') patterns.push(src); // raw admin string: compileCustom checks and compiles it
     }
   }
   return { on, log, custom: compileCustom(keywords, patterns) };
@@ -156,21 +152,6 @@ export function install(
   let config: PasteConfig = { mode: 'off' };
   let guard: Guard = readGuard(undefined);
   let pending: { host: HTMLElement; reshow: () => void } | null = null;
-  let checking = false; // a held paste is waiting for the custom-pattern answer
-
-  /**
-   * Asks the service worker whether a custom pattern matches. Privacy: the text goes only to this extension's
-   * service worker, in memory, and is never stored, logged or sent off the device; the answer is a boolean.
-   * A send error (older background) means no match; no answer in time fails closed (a hit).
-   */
-  const patternHit = (t: string): Promise<boolean> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // Waits a little longer than the service worker's own deadline (see pattern-deadline.ts); then fails closed.
-    const expired = new Promise<boolean>((r) => { timer = setTimeout(() => r(true), patternDeadlineMs(guard.custom.patterns.length) + CONTENT_MARGIN_MS); });
-    // The text is sliced once here; the matcher keeps the same limit as a backstop.
-    const answer = send({ type: 'custom-pattern-check', text: t.slice(0, CUSTOM_SCAN_CHARS) }).then((r) => (r as { match?: unknown } | undefined)?.match === true, () => false);
-    return Promise.race([answer, expired]).finally(() => clearTimeout(timer));
-  };
 
   const observer = new MutationObserver(() => {
     if (pending && !pending.host.isConnected) pending.reshow(); // a page script removed the overlay: put it back
@@ -181,54 +162,24 @@ export function install(
     if (!isTrusted(e) || config.mode === 'off') return;
     const target = editableTarget(e.target);
     if (!target) return;
-    if (pending || checking) { // one decision at a time
+    if (pending) { // one decision at a time
       e.preventDefault();
       e.stopImmediatePropagation();
       return;
     }
     // Read synchronously: clipboardData is only readable during the event.
-    let text: string | null = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? null;
-    /** The only copy leaves `text` here, so nothing but the handler that owns it keeps the pasted text. */
-    const take = (): string | null => { const t = text; text = null; return t; };
-    // One pass: the first warn/block category wins, so a log-only hit never hides one of them.
-    // Custom patterns never run here (see top): with patterns configured the verdict assumes no pattern hit,
-    // and `hit` is the verdict if the service worker reports one.
-    const hasPatterns = guard.custom.patterns.length > 0;
-    const miss = classify(text, guard.on, guard.log, guard.custom, undefined, hasPatterns ? false : undefined);
-    const hit = hasPatterns && text ? classify(text, guard.on, guard.log, guard.custom, undefined, true) : miss;
-    // A pattern hit that would change what is enforced holds the paste; one that only changes the log-only
-    // category lets the paste through and runs the check alongside. Otherwise the answer cannot matter: no check.
-    const hold = hit.enforced !== miss.enforced;
-    const checkAlongside = !hold && !miss.enforced && hit.logged !== miss.logged;
-    const sel = hold || miss.enforced ? doc.getSelection() : null;
-    const range = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
-    const logEvent = (category: PasteCategory | null): void => {
-      if (category) void send({ type: 'aipaste-event', category, action: 'logged' }).catch(() => {});
-    };
-    if (hold || checkAlongside) {
-      if (hold) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        checking = true;
-      }
-      const held = take()!;
-      void patternHit(held).then((m) => {
-        checking = false;
-        const v = m ? hit : miss;
-        if (v.enforced) { decide(target, held, v.enforced, range); return; }
-        if (hold) insertText(doc, target, held, range); // allowed: re-inserted the way a real paste would be
-        logEvent(v.logged);
-      });
-      return;
-    }
-    if (!miss.enforced) {
-      take();
-      logEvent(miss.logged); // log-only category: the paste goes through untouched, no overlay
+    const text: string | null = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? null;
+    // One pass, decided synchronously: the first warn/block category wins, so a log-only hit never hides one.
+    const v = classify(text, guard.on, guard.log, guard.custom);
+    if (!v.enforced) {
+      // Nothing enforced: the paste goes through natively, untouched. A log-only hit is recorded as `logged`.
+      if (v.logged) void send({ type: 'aipaste-event', category: v.logged, action: 'logged' }).catch(() => {});
       return;
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    decide(target, take(), miss.enforced, range);
+    const sel = doc.getSelection();
+    decide(target, text, v.enforced, sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null);
   };
 
   /** Shows the overlay for an enforced category; `text` is the only copy, dropped once the person decides. */

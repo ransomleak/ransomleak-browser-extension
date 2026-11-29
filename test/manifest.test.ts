@@ -12,7 +12,7 @@ describe('manifest', () => {
   });
 
   it('requests exactly the pinned permissions and no host permissions', () => {
-    expect(manifest.permissions).toEqual(['webNavigation', 'storage', 'alarms', 'scripting', 'activeTab', 'offscreen']);
+    expect(manifest.permissions).toEqual(['webNavigation', 'storage', 'alarms', 'scripting', 'activeTab']);
     expect(manifest.permissions).toEqual(lock.permissions);
     expect(manifest.optional_permissions).toEqual(['downloads', 'notifications']);
     expect(manifest.optional_host_permissions).toEqual(lock.optional_host_permissions);

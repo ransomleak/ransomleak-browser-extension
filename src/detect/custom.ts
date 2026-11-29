@@ -1,6 +1,6 @@
-// Tenant custom keywords and patterns. In the AI paste flow keywords run in the content script and patterns
-// run in a terminable worker (src/offscreen); hasCustom below remains the in-process path. Admin patterns are compile-checked by the policy sanitizer but not
-// ReDoS-safe, and a single RegExp.test cannot be interrupted, so they run defensively: only on the first
+// Tenant custom keywords and patterns, matched in the content script. Admin patterns are compile-checked by
+// the policy sanitizer, and both the backend and this device apply the same strict safe-pattern rule (unsafePattern). A single RegExp.test
+// cannot be interrupted, so they also run defensively: only on the first
 // CUSTOM_SCAN_CHARS characters, patterns of catastrophic-backtracking shape are skipped (unsafePattern),
 // and the time budget is checked between keywords and patterns.
 
@@ -11,12 +11,13 @@ export const CUSTOM_SCAN_CHARS = 5_000;
 export const KEYWORD_SCAN_CHARS = 20_000;
 
 /** Tenant keywords and patterns, compiled once: one keyword alternation plus the patterns that are safe to run. */
-export interface CompiledCustom { keywords: RegExp | null; patterns: readonly RegExp[] }
+export interface CompiledCustom { keywords: RegExp | null; patterns: readonly CompiledPattern[] }
+/** A kept pattern: the admin's raw string (what the safety rule checked) and its compiled form. */
+export interface CompiledPattern { source: string; re: RegExp }
 
-
-/** Most variable quantifiers (? * + {n,} {n,m} with m>n) a pattern may have, and most unbounded ones (* + {n,}). */
 /** Longest pattern kept (the policy sanitizer's cap). */
 export const MAX_PATTERN_LEN = 200;
+/** Most variable quantifiers (? * + {n,} {n,m} with m>n) a pattern may have, and most unbounded ones (* + {n,}). */
 export const MAX_VARIABLE_QUANTIFIERS = 3;
 export const MAX_UNBOUNDED_QUANTIFIERS = 1;
 
@@ -118,13 +119,21 @@ export function unsafePattern(source: string): boolean {
   return false;
 }
 
-/** Compiles the rules once (not per paste); patterns of catastrophic-backtracking shape are dropped here. */
-export function compileCustom(keywords: readonly string[], patterns: readonly RegExp[]): CompiledCustom {
+/**
+ * Compiles the rules once (not per paste). The safety rule runs on the admin's raw pattern string (not
+ * `re.source`, which re-escapes e.g. `/`); unsafe or non-compilable patterns are dropped here.
+ */
+export function compileCustom(keywords: readonly string[], patterns: readonly string[]): CompiledCustom {
+  const kept: CompiledPattern[] = [];
+  for (const source of patterns) {
+    if (typeof source !== 'string' || !source || unsafePattern(source)) continue;
+    try { kept.push({ source, re: new RegExp(source, 'iu') }); } catch { /* not compilable on this device: ignored */ }
+  }
   const list = keywords.filter((k) => k.length > 0);
   return {
     // Whole words only (not inside a longer word), case-insensitive.
     keywords: list.length ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${list.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}_])`, 'iu') : null,
-    patterns: patterns.filter((re) => !unsafePattern(re.source)),
+    patterns: kept,
   };
 }
 
@@ -135,7 +144,7 @@ export function hasCustom(text: string, custom: CompiledCustom, budgetMs = 50): 
     if (custom.keywords.test(text.slice(0, KEYWORD_SCAN_CHARS))) return true;
   }
   const s = text.slice(0, CUSTOM_SCAN_CHARS);
-  for (const re of custom.patterns) {
+  for (const { re } of custom.patterns) {
     if (performance.now() >= deadline) return false;
     re.lastIndex = 0;
     if (re.test(s)) return true;

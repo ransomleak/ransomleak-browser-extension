@@ -24,12 +24,11 @@ function paste(target: EventTarget, text: string): Event {
   return e;
 }
 let disposers: (() => void)[] = [];
-async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown, extra: Record<string, unknown> = {}, patternMatch?: (text: string) => boolean | Promise<boolean>) {
+async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown, extra: Record<string, unknown> = {}) {
   document.body.innerHTML = '<textarea id="t">ab</textarea><div id="ce" contenteditable="true"></div><input id="pw" type="password">';
   const send = vi.fn(async (m: unknown) => {
     const msg = m as { type: string; text?: string };
     if (msg.type === 'aipaste-config') return { mode, locale: 'en', ...(guard ? { guard } : {}), ...extra };
-    if (msg.type === 'custom-pattern-check') return { match: patternMatch ? await patternMatch(msg.text!) : false };
     return { ok: true };
   });
   disposers.push(await install(document, send, 'en-US', () => trusted));
@@ -208,34 +207,29 @@ describe('AI paste content script', () => {
       document.querySelector('[data-rl-paste-warning]')?.remove();
     });
 
-    it('custom patterns: the paste is held, checked by the service worker, then warned', async () => {
-      const shadow = captureShadow();
+    it('custom patterns: a harmless paste goes through natively (not prevented), nothing sent', async () => {
       const g = cats({});
       g.customKeywords = [];
       g.customPatterns = [{ label: 'p', pattern: 'falcon' }];
-      const { send, ta } = await setup('warn', true, g, {}, (t) => /falcon/i.test(t));
-      expect(paste(ta, 'Project FALCON').defaultPrevented).toBe(true);
-      expect(shadow()).toBeUndefined(); // still waiting
+      const { send, ta } = await setup('block', true, g);
+      expect(paste(ta, 'plain words').defaultPrevented).toBe(false);
       await flush();
-      expect(send).toHaveBeenCalledWith({ type: 'custom-pattern-check', text: 'Project FALCON' });
-      expect(shadow()!.querySelector('[data-action=paste]')).not.toBeNull();
-      document.querySelector('[data-rl-paste-warning]')?.remove();
+      expect(send).toHaveBeenCalledTimes(1); // config only
+      expect(document.querySelector('[data-rl-paste-warning]')).toBeNull();
     });
 
-    it('custom patterns: no match (or timeout) re-inserts the held paste', async () => {
+    it('custom patterns: a hit in block mode is prevented synchronously and shows the overlay', async () => {
+      const shadow = captureShadow();
       const g = cats({});
       g.customKeywords = [];
-      const { send, ta } = await setup('warn', true, g, {}, () => false);
-      expect(paste(ta, 'plain words').defaultPrevented).toBe(true);
+      g.customPatterns = [{ label: 'p', pattern: 'ACME-\\d{4}' }];
+      const { send, ta } = await setup('block', true, g);
+      expect(paste(ta, 'ticket acme-1234').defaultPrevented).toBe(true);
+      expect(shadow()).toBeDefined();
+      expect(shadow()!.querySelector('[data-action=paste]')).toBeNull();
       await flush();
-      expect(ta.value).toBe('aplain wordsb');
-      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'aipaste-event' }));
-    });
-
-    it('custom patterns: a higher-priority hit decides synchronously, no check', async () => {
-      const { send, ta } = await setup('warn', true, cats({}));
-      expect(paste(ta, SECRET).defaultPrevented).toBe(true);
-      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'custom-pattern-check' }));
+      expect(send).toHaveBeenLastCalledWith({ type: 'aipaste-event', category: 'custom', action: 'blocked' });
+      expect(ta.value).toBe('ab');
       document.querySelector('[data-rl-paste-warning]')?.remove();
     });
 

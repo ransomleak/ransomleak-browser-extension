@@ -187,7 +187,7 @@ describe('pii, confidential and custom categories', () => {
 
   it('custom keywords are whole-word, case-insensitive; patterns are bounded', async () => {
     const { hasCustom: has, compileCustom } = await import('../src/detect/custom.ts');
-    const hasCustom = (t: string, k: string[], p: RegExp[], b?: number): boolean => has(t, compileCustom(k, p), b);
+    const hasCustom = (t: string, k: string[], p: RegExp[], b?: number): boolean => has(t, compileCustom(k, p.map((r) => r.source)), b);
     expect(hasCustom('Project Falcon launch', ['Falcon'], [])).toBe(true);
     expect(hasCustom('project falcon launch', ['Falcon'], [])).toBe(true);
     expect(hasCustom('I like falconry', ['Falcon'], [])).toBe(false);
@@ -209,8 +209,8 @@ describe('pii, confidential and custom categories', () => {
     for (const p of ['(foo|bar)', '\\bPROJ-\\d{4}(-\\d{2})?\\b', '(?:ACME|Falcon)-\\d+', 'ACME-\\d{4}', '[(|]+b', '\\p{L}+', '(\\p{L}){2}',
       '(?<id>\\d{3})-\\d{2}', '\\{\\d+\\}', '\\d{4,6}', '[a-z]+']) expect(unsafePattern(p), p).toBe(false);
     expect(CUSTOM_SCAN_CHARS).toBe(5000);
-    expect(hasCustom(`${'x'.repeat(5000)} ACME-1234`, compileCustom([], [/ACME-\d{4}/]))).toBe(false);
-    expect(hasCustom('PROJ-1234-05', compileCustom([], [/\bPROJ-\d{4}(-\d{2})?\b/u]))).toBe(true);
+    expect(hasCustom(`${'x'.repeat(5000)} ACME-1234`, compileCustom([], ['ACME-\\d{4}']))).toBe(false);
+    expect(hasCustom('PROJ-1234-05', compileCustom([], ['\\bPROJ-\\d{4}(-\\d{2})?\\b']))).toBe(true);
   });
 
   it('priority and enabled set', () => {

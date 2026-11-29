@@ -5,8 +5,7 @@
     "storage",
     "alarms",
     "scripting",
-    "activeTab",
-    "offscreen"
+    "activeTab"
   ],
   "host_permissions": [],
   "optional_permissions": [
