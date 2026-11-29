@@ -225,20 +225,21 @@ describe('AI paste content script', () => {
       const { ta } = await setup('block', true, undefined, { toolName: 'ChatGPT' });
       paste(ta, SECRET);
       const t = shadow()!.querySelector('.trust')!.textContent!;
-      expect(t).toBe('Your organization sees only that a password or key was stopped on ChatGPT and what you chose — never what you pasted.');
+      expect(t).toBe('Your organization sees only that a password or key was stopped on ChatGPT — never what you pasted.');
+      expect(t).not.toContain('what you chose');
       expect(t).toContain('never what you pasted');
     });
     it('warn mode says flagged', async () => {
       const shadow = captureShadow();
       const { ta } = await setup('warn', true, undefined, { toolName: 'Claude' });
       paste(ta, SECRET);
-      expect(shadow()!.querySelector('.trust')!.textContent).toContain('was flagged on Claude');
+      expect(shadow()!.querySelector('.trust')!.textContent).toBe('Your organization sees only that a password or key was flagged on Claude and what you chose — never what you pasted.');
     });
     it('names all seven kinds in en and has no banned wording in en, uk or de', () => {
       const kinds = ['secret', 'card', 'pii', 'confidential_doc', 'custom', 'emails', 'large'] as const;
       const en = kinds.map((c) => pasteText(c, true, 'en').trust.replace('{tool}', 'X'));
       expect(en.join('|')).toContain('a card number');
-      expect(en.join('|')).toContain('a company keyword');
+      expect(en.join('|')).toContain('information your organization marked as sensitive');
       for (const loc of ['en', 'uk', 'de']) {
         for (const c of kinds) for (const b of [true, false]) {
           const t = pasteText(c, b, loc, 'Tool');
@@ -247,6 +248,23 @@ describe('AI paste content script', () => {
       }
       expect(pasteText('card', true, 'uk', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
       expect(pasteText('card', true, 'de', 'T').trust).not.toBe(pasteText('card', true, 'en', 'T').trust);
+    });
+    it('a tool name with replacement patterns is inserted literally', () => {
+      const tool = "Acme $' AI $& $1 $$";
+      for (const loc of ['en', 'uk', 'de']) for (const b of [true, false]) {
+        const t = pasteText('secret', b, loc, tool);
+        expect(t.trust).toContain(tool);
+        expect(t.trust).not.toMatch(/\{(tool|kind|what|action)\}/);
+        expect(t.body).not.toContain('{what}');
+      }
+    });
+    it('fr, it and nl fall back to English only for the listed keys; de and uk are complete', async () => {
+      const { EN_FALLBACK_KEYS } = await import('../src/content/aipaste/i18n.ts');
+      const en = ALL_MESSAGES['en']!;
+      for (const loc of ['de', 'uk']) for (const k of Object.keys(en).filter((k) => k !== 'ok')) expect(ALL_MESSAGES[loc]![k as keyof typeof en], `${loc}.${k}`).not.toBe(en[k as keyof typeof en]);
+      for (const loc of ['fr', 'it', 'nl']) {
+        for (const k of EN_FALLBACK_KEYS) expect(ALL_MESSAGES[loc]![k]).toBe(en[k]);
+      }
     });
     it('no en, uk or de string in the overlay table carries banned wording', () => {
       for (const loc of ['en', 'uk', 'de']) {

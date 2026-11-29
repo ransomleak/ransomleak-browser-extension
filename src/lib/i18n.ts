@@ -9,7 +9,13 @@ import uk from './i18n/uk.json';
 
 export type Strings = typeof en;
 export { isSupportedLocale, LOCALES, type Locale } from './locales.ts';
-// fr/it/nl may lack the newest keys (they are filled in per locale); a missing key shows the English text.
-const merged = (l: Partial<Strings>): Strings => ({ ...en, ...l });
-const ALL: Record<string, Strings> = { en, de: merged(de), fr: merged(fr), it: merged(it), nl: merged(nl), uk: merged(uk) };
+/**
+ * Keys that fr, it and nl do not translate yet: they show the English text there. Every OTHER key must be
+ * present in those locales (checked at build time below), so a new untranslated key fails the build until
+ * it is translated or added here. de and uk must be complete.
+ */
+export const EN_FALLBACK_KEYS = ['pop_ai_guard_log'] as const satisfies readonly (keyof Strings)[];
+type FallbackStrings = Omit<Strings, (typeof EN_FALLBACK_KEYS)[number]> & Partial<Strings>;
+const merged = (l: FallbackStrings): Strings => ({ ...en, ...l });
+const ALL: Record<string, Strings> = { en, de: de satisfies Strings, fr: merged(fr), it: merged(it), nl: merged(nl), uk: uk satisfies Strings };
 export const stringsFor = (locale: string): Strings => ALL[locale] ?? en;
