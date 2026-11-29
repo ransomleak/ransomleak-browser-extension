@@ -354,3 +354,54 @@ describe('site reports', () => {
     expect(await sendMessage(chrome.runtime.onMessage, { type: 'site-report', domain: 'a.com' }, { id: 'extid', url: 'https://a.com/', tab: { id: 1 } })).toBeUndefined();
   });
 });
+
+describe('approved AI tools and aiDataGuard policy', () => {
+  const GRANTED = (c: ChromeStub) => { c.permissions._granted.origins = [...AI_ORIGINS]; };
+  const TOOLS = [
+    { id: 'chatgpt', name: 'ChatGPT', domains: ['chatgpt.com'] },
+    { id: 'claude', name: 'Claude', domains: ['claude.ai'] },
+  ];
+
+  it('aiPasteMatches skips approved tools; all approved -> []', async () => {
+    const { aiPasteMatches } = await import('../src/background/protect.ts');
+    const m = aiPasteMatches({ aiTools: TOOLS, approvedAiTools: ['chatgpt'] });
+    expect(m).toEqual(['https://*.claude.ai/*', 'https://claude.ai/*']);
+    expect(aiPasteMatches({ aiTools: TOOLS, approvedAiTools: ['chatgpt', 'claude'] })).toEqual([]);
+    expect(aiPasteMatches({ aiTools: TOOLS, approvedAiTools: 'junk' }).length).toBe(4);
+  });
+
+  it('syncAiPasteScript with every tool approved unregisters and never registers', async () => {
+    const policy = { ...POLICY, detectors: { ...POLICY.detectors, aiPaste: 'warn' }, aiTools: TOOLS, approvedAiTools: ['chatgpt', 'claude'] };
+    await boot({ ...bound, policy }, GRANTED);
+    expect(chrome.scripting._registered.has('rl-aipaste')).toBe(false);
+    expect(chrome.scripting.registerContentScripts).not.toHaveBeenCalled();
+  });
+
+  it('sanitizeApprovedAiTools keeps only well-formed ids, max 200', async () => {
+    const { sanitizeApprovedAiTools } = await import('../src/background/store.ts');
+    expect(sanitizeApprovedAiTools(['chatgpt', 'Bad', 'a b', 5, 'x'.repeat(41), 'meta-ai'])).toEqual(['chatgpt', 'meta-ai']);
+    expect(sanitizeApprovedAiTools('nope')).toEqual([]);
+    expect(sanitizeApprovedAiTools(Array.from({ length: 300 }, (_, i) => `t${i}`)).length).toBe(200);
+  });
+
+  it('sanitizeAiDataGuard: defaults, drops unknowns, limits, bad patterns', async () => {
+    const { sanitizeAiDataGuard } = await import('../src/background/store.ts');
+    const d = sanitizeAiDataGuard(undefined);
+    expect(d.categories).toEqual({ secret: 'on', card: 'on', emails: 'on', large: 'off', pii: 'on', confidential_doc: 'on', custom: 'on' });
+    expect(d.customKeywords).toEqual([]);
+    expect(d.customPatterns).toEqual([]);
+    const g = sanitizeAiDataGuard({
+      categories: { secret: 'log', card: 'bogus', large: 'on', evil: 'on' },
+      customKeywords: ['ok', '', 'x'.repeat(65), 7, ...Array.from({ length: 60 }, (_, i) => `k${i}`)],
+      customPatterns: [{ label: 'L', pattern: '^a+$' }, { label: 'bad', pattern: '(' }, { label: 1, pattern: 'x' }, 'str',
+        ...Array.from({ length: 30 }, (_, i) => ({ label: `p${i}`, pattern: `p${i}` }))],
+    });
+    expect(g.categories).toMatchObject({ secret: 'log', card: 'on', large: 'on' });
+    expect(Object.keys(g.categories)).not.toContain('evil');
+    expect(g.customKeywords.length).toBe(50);
+    expect(g.customKeywords[0]).toBe('ok');
+    expect(g.customPatterns.length).toBe(20);
+    expect(g.customPatterns[0]).toEqual({ label: 'L', pattern: '^a+$' });
+    expect(sanitizeAiDataGuard('junk').categories.large).toBe('off');
+  });
+});

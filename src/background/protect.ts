@@ -7,7 +7,7 @@ import { indexFor } from './ai-usage.ts';
 import { AuthPausedError, errorCode, postJson } from './api.ts';
 import { enqueue, flush } from './events.ts';
 import {
-  aiPasteModeOf, claimOnce, extraModeOf, getAuthAndPolicy, getPolicy, THROTTLE_MS,
+  aiPasteModeOf, claimOnce, extraModeOf, getAuthAndPolicy, getPolicy, sanitizeApprovedAiTools, THROTTLE_MS,
   type AiPasteMode, type ExtraMode, type Policy,
 } from './store.ts';
 
@@ -36,7 +36,10 @@ export async function extraModes(): Promise<{ downloads: ExtraMode; aiPaste: AiP
 export function aiPasteMatches(policy: Policy): string[] {
   // Only hosts the manifest can grant: a policy tool outside the built-in list waits for a release.
   const grantable = new Set(AI_ORIGINS);
-  return aiToolMatches(sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS).filter((m) => grantable.has(m));
+  // Approved tools are exempt: no paste guard (and no script) on them.
+  const approved = new Set(sanitizeApprovedAiTools(policy.approvedAiTools));
+  const tools = (sanitizeAiTools(policy.aiTools) ?? DEFAULT_AI_TOOLS).filter((t) => !approved.has(t.id));
+  return aiToolMatches(tools).filter((m) => grantable.has(m));
 }
 
 /** Drops the removed password-entry script left registered by an older version. */
@@ -95,7 +98,8 @@ export async function aiPasteConfig(sender: chrome.runtime.MessageSender): Promi
   const { auth, policy } = await getAuthAndPolicy();
   if (!auth || auth.needsReauth) return { mode: 'off' };
   const mode = aiPasteModeOf(policy.detectors?.aiPaste);
-  if (mode === 'off' || !(await aiToolOf(sender, policy))) return { mode: 'off' };
+  const tool = mode === 'off' ? null : await aiToolOf(sender, policy);
+  if (!tool || sanitizeApprovedAiTools(policy.approvedAiTools).includes(tool.toolId)) return { mode: 'off' };
   return { mode, locale: auth.locale };
 }
 

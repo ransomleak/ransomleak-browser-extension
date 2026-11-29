@@ -61,12 +61,67 @@ export interface Policy {
   hrsEnabled?: boolean;
   /** AI tool directory (host-only match; daily counts per tool). */
   aiTools?: unknown;
+  /** AI tool ids the organization approved: no paste guard there. Untrusted; read through sanitizeApprovedAiTools(). */
+  approvedAiTools?: unknown;
+  /** Per-category AI data guard modes and custom rules. Untrusted; read through sanitizeAiDataGuard(). */
+  aiDataGuard?: unknown;
   /** Per-person AI attribution is on for this tenant. */
   aiAttribution?: boolean;
   /** Employees may turn on training reminders (optional notifications permission). Missing = off. */
   notifications?: { reminders?: boolean };
   /** Learner pages to link to (`/app/...`); read through appLinks(). Missing on older backends. */
   links?: { todo?: unknown; training?: unknown; home?: unknown };
+}
+
+const APPROVED_TOOL_RE = /^[a-z0-9-]{1,40}$/;
+/** Approved AI tool ids from policy: well-formed strings only, at most 200. */
+export function sanitizeApprovedAiTools(v: unknown): string[] {
+  if (!Array.isArray(v)) return [];
+  const out: string[] = [];
+  for (const x of v) {
+    if (typeof x === 'string' && APPROVED_TOOL_RE.test(x) && !out.includes(x)) out.push(x);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+export type GuardMode = 'off' | 'log' | 'on';
+export const GUARD_CATEGORIES = ['secret', 'card', 'emails', 'large', 'pii', 'confidential_doc', 'custom'] as const;
+export type GuardCategory = (typeof GUARD_CATEGORIES)[number];
+export interface AiDataGuard {
+  categories: Record<GuardCategory, GuardMode>;
+  customKeywords: string[];
+  customPatterns: { label: string; pattern: string }[];
+}
+const MAX_KEYWORDS = 50, MAX_KEYWORD_LEN = 64, MAX_PATTERNS = 20, MAX_PATTERN_LEN = 500, MAX_LABEL_LEN = 64;
+
+/** AI data guard policy: unknown categories dropped, missing ones default (all 'on' except 'large'), bad rules dropped. */
+export function sanitizeAiDataGuard(v: unknown): AiDataGuard {
+  const o = v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
+  const cats = o['categories'] && typeof o['categories'] === 'object' ? (o['categories'] as Record<string, unknown>) : {};
+  const categories = {} as Record<GuardCategory, GuardMode>;
+  for (const c of GUARD_CATEGORIES) {
+    const m = Object.prototype.hasOwnProperty.call(cats, c) ? cats[c] : undefined;
+    categories[c] = m === 'off' || m === 'log' || m === 'on' ? m : c === 'large' ? 'off' : 'on';
+  }
+  const customKeywords: string[] = [];
+  if (Array.isArray(o['customKeywords'])) {
+    for (const k of o['customKeywords']) {
+      if (typeof k === 'string' && k.length > 0 && k.length <= MAX_KEYWORD_LEN && customKeywords.length < MAX_KEYWORDS) customKeywords.push(k);
+    }
+  }
+  const customPatterns: { label: string; pattern: string }[] = [];
+  if (Array.isArray(o['customPatterns'])) {
+    for (const p of o['customPatterns']) {
+      if (customPatterns.length >= MAX_PATTERNS) break;
+      if (!p || typeof p !== 'object') continue;
+      const { label, pattern } = p as Record<string, unknown>;
+      if (typeof label !== 'string' || typeof pattern !== 'string' || !label || !pattern || label.length > MAX_LABEL_LEN || pattern.length > MAX_PATTERN_LEN) continue;
+      try { new RegExp(pattern); } catch { continue; }
+      customPatterns.push({ label, pattern });
+    }
+  }
+  return { categories, customKeywords, customPatterns };
 }
 
 // 'went_back' is emitted only by the download and AI paste warnings (and the password-entry warning of earlier versions, still in history).
