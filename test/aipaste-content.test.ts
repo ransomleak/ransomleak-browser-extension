@@ -288,6 +288,10 @@ describe('AI paste content script', () => {
       btn.click();
       await flush();
       expect(send).toHaveBeenLastCalledWith({ type: 'open-approved-tool' });
+      // The overlay closes as "go back": nothing besides the one 'blocked' event is recorded.
+      expect(document.querySelector('[data-rl-paste-warning]')).toBeNull();
+      const events = send.mock.calls.map((c: any[]) => c[0]).filter((m: any) => m.type === 'aipaste-event');
+      expect(events).toEqual([{ type: 'aipaste-event', category: 'secret', action: 'blocked' }]);
     });
     it('warn mode never shows the approved-tool button', async () => {
       const shadow = captureShadow();

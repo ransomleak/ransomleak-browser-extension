@@ -48,12 +48,17 @@ function approvedTool(policy: Policy, approved: ReadonlySet<string> = new Set(sa
   return null;
 }
 
+export const OPEN_APPROVED_KEY = 'approvedToolOpened';
+const OPEN_APPROVED_MS = 5000;
+
 /** 'open-approved-tool' from the AI paste content script: opens the organization's approved tool in a new tab. */
 export async function openApprovedTool(sender: chrome.runtime.MessageSender): Promise<{ ok: boolean }> {
   const { auth, policy } = await getAuthAndPolicy();
   if (!auth || auth.needsReauth || typeof sender.tab?.id !== 'number' || sender.frameId !== 0) return { ok: false };
   const tool = approvedTool(policy);
   if (!tool) return { ok: false };
+  // One tab per click burst (same rule as open-lesson): a double click opens the tool once.
+  if (!(await claimOnce(OPEN_APPROVED_KEY, String(sender.tab.id), OPEN_APPROVED_MS, true))) return { ok: false };
   await chrome.tabs.create({ url: tool.url });
   return { ok: true };
 }

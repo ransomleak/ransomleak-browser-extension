@@ -194,6 +194,17 @@ describe('lesson background', () => {
       expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: true });
       expect(created()).toEqual(['https://ai.acme.test/']);
     });
+    it('a double click opens the approved tool once per tab', async () => {
+      await boot(withPolicy({ aiTools: TOOLS, approvedAiTools: ['acme-ai'] }));
+      const [a, b] = await Promise.all([
+        send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs),
+        send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs),
+      ]);
+      expect([a, b]).toContainEqual({ ok: true });
+      expect([a, b]).toContainEqual({ ok: false });
+      expect(created()).toEqual(['https://ai.acme.test/']);
+      expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, { ...cs, tab: { id: 9 } })).toEqual({ ok: true });
+    });
     it('an approved id missing from the directory, or a bad domain, opens nothing; extension pages cannot trigger it', async () => {
       await boot(withPolicy({ aiTools: TOOLS, approvedAiTools: ['ghost'] }));
       expect(await send(chrome.runtime.onMessage, { type: 'open-approved-tool' }, cs)).toEqual({ ok: false });

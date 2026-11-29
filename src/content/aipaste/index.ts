@@ -96,7 +96,12 @@ export function showOverlay(doc: Document, text: PasteText, block: boolean, lang
     ap.className = 'cont';
     ap.textContent = text.approved;
     ap.dataset['action'] = 'approved';
-    ap.addEventListener('click', onApproved);
+    // Closes the overlay as "go back" (the paste stays blocked; nothing extra is recorded), then opens the tool.
+    ap.addEventListener('click', () => {
+      host.remove();
+      onChoice('cancel');
+      onApproved();
+    });
     actions.append(ap);
   }
   if (onLearn) {
