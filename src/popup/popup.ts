@@ -67,6 +67,8 @@ export interface Deps {
 
 /** chrome.storage.local key: whether "Events" is expanded. */
 export const ACTIVITY_OPEN_KEY = 'popupActivityOpen';
+/** Remembered open state of the collapsible To do card (collapsed by default). */
+export const TODO_OPEN_KEY = 'popupTodoOpen';
 
 /** Optional permissions behind "Turn on extra protection" (manifest optional_*). */
 /** "Extra protection": downloads always; AI-site access only when the AI paste check is on (no needless site prompt). */
@@ -211,6 +213,8 @@ export function renderTodo(
   str: S,
   locale: string,
   appPaths: AppLinks = DEFAULT_APP_LINKS,
+  initialOpen = false,
+  onToggle?: (open: boolean) => void,
 ): HTMLElement | null {
   const { items, total } = normalizeTodo(raw ?? {});
   const links = items
@@ -220,8 +224,27 @@ export function renderTodo(
   if (!links.length) return null;
   const card = el(doc, 'section', undefined, 'card todo');
   card.setAttribute('aria-label', str['pop_todo_title']!);
-  const head = el(doc, 'div', undefined, 'todo-head');
-  head.append(el(doc, 'h2', str['pop_todo_title'], 'card-title'), el(doc, 'span', String(total), 'todo-count'));
+  // Collapsible like Events: a real disclosure button; the count (and an overdue hint) stay visible when closed.
+  const head = el(doc, 'h2', undefined, 'todo-head card-title');
+  const toggle = el(doc, 'button', undefined, 'activity-toggle todo-toggle');
+  toggle.type = 'button';
+  toggle.id = 'todo-toggle';
+  toggle.setAttribute('aria-controls', 'todo-content');
+  const chevron = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chevron.setAttribute('viewBox', '0 0 16 16');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.setAttribute('class', 'chevron');
+  const chevPath = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  chevPath.setAttribute('d', 'M6 4l4 4-4 4');
+  chevron.append(chevPath);
+  toggle.append(chevron, el(doc, 'span', str['pop_todo_title'], 'activity-title'));
+  if (links.some((x) => x.i.overdue)) toggle.append(el(doc, 'span', str['pop_todo_overdue'], 'todo-due overdue'));
+  toggle.append(el(doc, 'span', String(total), 'todo-count'));
+  head.append(toggle);
+  const content = el(doc, 'div', undefined, 'activity-content todo-content');
+  content.id = 'todo-content';
+  content.setAttribute('role', 'region');
+  content.setAttribute('aria-labelledby', 'todo-toggle');
   const ul = el(doc, 'ul', undefined, 'todo-list');
   for (const { i, href } of links) {
     const li = el(doc, 'li');
@@ -236,7 +259,8 @@ export function renderTodo(
     li.append(a);
     ul.append(li);
   }
-  card.append(head, ul);
+  content.append(ul);
+  card.append(head, content);
   const more = total - links.length;
   const moreHref = more > 0 ? todoUrl(origin, null, appPaths.todo) : null;
   if (moreHref) {
@@ -244,8 +268,20 @@ export function renderTodo(
     a.href = moreHref;
     a.target = '_blank';
     a.rel = 'noopener noreferrer';
-    card.append(a);
+    content.append(a);
   }
+  let open = initialOpen;
+  const setOpen = (o: boolean): void => {
+    toggle.setAttribute('aria-expanded', String(o));
+    content.hidden = !o;
+    card.classList.toggle('open', o);
+  };
+  setOpen(open);
+  toggle.addEventListener('click', () => {
+    open = !open;
+    setOpen(open);
+    onToggle?.(open);
+  });
   return card;
 }
 
@@ -578,7 +614,11 @@ export async function run(doc: Document, deps: Deps): Promise<void> {
   weekly.hidden = true;
   status.append(weekly);
   const links = appLinks(info.links);
-  const todo = renderTodo(doc, info.todo, info.tenantOrigin, str, locale, links);
+  let todoOpen = false;
+  try { todoOpen = (await deps.prefs?.get(TODO_OPEN_KEY)) === true; } catch { todoOpen = false; }
+  const todo = renderTodo(doc, info.todo, info.tenantOrigin, str, locale, links, todoOpen, (o) => {
+    void deps.prefs?.set(TODO_OPEN_KEY, o).catch(() => undefined);
+  });
   if (todo) main.append(todo);
   const recSlot = el(doc, 'div', undefined, 'rec-slot');
   main.append(recSlot);

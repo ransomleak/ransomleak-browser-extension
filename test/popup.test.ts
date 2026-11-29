@@ -376,7 +376,7 @@ describe('popup', () => {
       const items = [item(1, { overdue: true, dueAt: '2026-10-01' }), item(2, { dueAt: '2026-11-04' }), item(3), item(4), item(5), item(6)];
       await mount({ ...INFO, todo: { items, total: 9 } });
       const card = $('.card.todo')!;
-      expect(card.querySelector('.card-title')!.textContent).toBe(en.pop_todo_title);
+      expect(card.querySelector('.activity-title')!.textContent).toBe(en.pop_todo_title);
       expect(card.querySelector('.todo-count')!.textContent).toBe('9');
       const links = [...card.querySelectorAll<HTMLAnchorElement>('a.todo-item')];
       expect(links).toHaveLength(5);
@@ -561,5 +561,39 @@ describe('popup activity disclosure', () => {
         expect(t['pop_ai_guard_log']).not.toMatch(/violation|monitor|DLP|incident/i);
       }
     });
+  });
+});
+
+describe('popup To do disclosure', () => {
+  const mountWith = async (stored: unknown) => {
+    const store: Record<string, unknown> = { popupTodoOpen: stored };
+    const set = vi.fn(async (k: string, v: unknown) => { store[k] = v; });
+    const info = { ...INFO, todo: { items: [{ kind: 'campaign', id: '00000000-0000-4000-8000-000000000001', title: 'Phishing 101', dueAt: null, overdue: true, path: '/app/campaigns/00000000-0000-4000-8000-000000000001' }], total: 1 } };
+    send = vi.fn(async (m: { type: string }) => (m.type === 'popup-info' ? info : m.type === 'me-signals' ? { ok: true, data: DATA } : undefined));
+    document.body.replaceChildren();
+    await run(document, { ...deps(), prefs: { get: async (k) => store[k], set } });
+    await flush();
+    return { store, set };
+  };
+  const toggle = (): HTMLButtonElement => $('.todo-toggle') as HTMLButtonElement;
+  it('is collapsed by default with the count still visible', async () => {
+    await mountWith(undefined);
+    expect(toggle().getAttribute('aria-expanded')).toBe('false');
+    expect(toggle().getAttribute('aria-controls')).toBe('todo-content');
+    expect(($('#todo-content') as HTMLElement).hidden).toBe(true);
+    expect(toggle().textContent).toContain(en.pop_todo_title);
+    expect(toggle().querySelector('.todo-count')).not.toBeNull();
+  });
+  it('toggling persists and reopening restores it', async () => {
+    const { store, set } = await mountWith(undefined);
+    toggle().click();
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    expect(($('#todo-content') as HTMLElement).hidden).toBe(false);
+    expect(set).toHaveBeenCalledWith('popupTodoOpen', true);
+    const again = await mountWith(store['popupTodoOpen']);
+    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    toggle().click();
+    expect(again.set).toHaveBeenLastCalledWith('popupTodoOpen', false);
+    expect(($('#todo-content') as HTMLElement).hidden).toBe(true);
   });
 });
