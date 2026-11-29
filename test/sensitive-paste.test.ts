@@ -165,6 +165,24 @@ describe('pii, confidential and custom categories', () => {
     expect(hasConfidentialMarking(`${pad} ${pad} Internal only`)).toBe(true);
   });
 
+  it('one-word confidential markings count on their own line or as the first / last token, never mid-sentence', async () => {
+    const { hasConfidentialMarking: h } = await import('../src/detect/confidential.ts');
+    expect(h('How do I mark a Word document as confidential?')).toBe(false);
+    expect(h('Please keep this confidential.')).toBe(false);
+    expect(h('Is this vertraulich or not, and who decides that?')).toBe(false);
+    expect(h('CONFIDENTIAL\nQ3 board pack: revenue up 12%')).toBe(true);
+    expect(h('Q3 board pack\nrevenue up 12%\nStrictly confidential')).toBe(true);
+    expect(h('Notes from the meeting\nconfidential')).toBe(true);
+    expect(h('CONFIDENTIAL-DRAFT\nQ3 board pack')).toBe(true);
+    expect(h('Intro line\n— CONFIDENTIAL —\nbody text')).toBe(true);
+    expect(h('Intro line\nCONFIDENTIAL: board only\nbody text')).toBe(true);
+    expect(h('Intro line\nКонфіденційно\nbody text')).toBe(true);
+    expect(h('Intro line\nthe confidential annex is attached\nbody text')).toBe(false);
+    const pad = 'lorem ipsum '.repeat(450);
+    expect(h(`${pad}\nCONFIDENTIAL\n${pad}`)).toBe(false); // outside the scanned window
+    expect(h(`${pad}\n${pad}\n— Confidential —`)).toBe(true);
+  });
+
   it('custom keywords are whole-word, case-insensitive; patterns are bounded', async () => {
     const { hasCustom: has, compileCustom } = await import('../src/detect/custom.ts');
     const hasCustom = (t: string, k: string[], p: RegExp[], b?: number): boolean => has(t, compileCustom(k, p), b);
