@@ -1,4 +1,5 @@
-// Tenant custom keywords and patterns. Admin patterns are compile-checked by the policy sanitizer but not
+// Tenant custom keywords and patterns. In the AI paste flow keywords run in the content script and patterns
+// run in a terminable worker (src/offscreen); hasCustom below remains the in-process path. Admin patterns are compile-checked by the policy sanitizer but not
 // ReDoS-safe, and a single RegExp.test cannot be interrupted, so they run defensively: only on the first
 // CUSTOM_SCAN_CHARS characters, patterns of catastrophic-backtracking shape are skipped (unsafePattern),
 // and the time budget is checked between keywords and patterns.

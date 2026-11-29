@@ -1,7 +1,10 @@
 // Sensitive paste into AI tools (registered dynamically, only on AI tool hosts, only while the optional
 // host permission is granted and the admin turned the detector on). Isolated world, top frame only.
-// The pasted text is checked here, in the page, and never leaves it: it is not stored, logged or sent.
-// Only the category enum and the person's choice (or `logged`) go to the background.
+// The pasted text is checked here, in the page, and is never stored, logged or sent off the device. Only the
+// category enum and the person's choice (or `logged`) go to the background as events. Tenant custom regex
+// patterns are the one exception to "checked here": a pattern can backtrack catastrophically and a RegExp
+// cannot be interrupted, so the text is handed in memory to the extension's own service worker, which runs
+// the patterns in a terminable Web Worker (offscreen document) and answers with a boolean only.
 import { classify, PASTE_CATEGORIES, type PasteCategory } from '../../detect/sensitive-paste.ts';
 import { compileCustom, type CompiledCustom } from '../../detect/custom.ts';
 import { brandMark } from '../../lib/brand.ts';
@@ -35,6 +38,8 @@ export function readGuard(g: unknown): Guard {
   return { on, log, custom: compileCustom(keywords, patterns) };
 }
 type Send = (m: unknown) => Promise<unknown>;
+/** Longest a held paste waits for the custom-pattern answer (worker limit is 150 ms; this covers startup). */
+export const PATTERN_WAIT_MS = 1_500;
 type Choice = 'cancel' | 'paste';
 
 const TEXT_INPUT = new Set(['text', 'search', 'url', 'email', 'tel', '']);
@@ -152,6 +157,17 @@ export function install(
   let config: PasteConfig = { mode: 'off' };
   let guard: Guard = readGuard(undefined);
   let pending: { host: HTMLElement; reshow: () => void } | null = null;
+  let checking = false; // a held paste is waiting for the custom-pattern answer
+
+  /**
+   * Asks the service worker whether a custom pattern matches. Privacy: the text goes only to this extension's
+   * service worker, in memory, and is never stored, logged or sent off the device; the answer is a boolean.
+   * Fails safe to "no match" (no answer, error, or PATTERN_WAIT_MS elapsed).
+   */
+  const patternHit = (t: string): Promise<boolean> => Promise.race([
+    send({ type: 'custom-pattern-check', text: t }).then((r) => (r as { match?: unknown } | undefined)?.match === true, () => false),
+    new Promise<boolean>((r) => setTimeout(() => r(false), PATTERN_WAIT_MS)),
+  ]);
 
   const observer = new MutationObserver(() => {
     if (pending && !pending.host.isConnected) pending.reshow(); // a page script removed the overlay: put it back
@@ -162,7 +178,7 @@ export function install(
     if (!isTrusted(e) || config.mode === 'off') return;
     const target = editableTarget(e.target);
     if (!target) return;
-    if (pending) { // one decision at a time
+    if (pending || checking) { // one decision at a time
       e.preventDefault();
       e.stopImmediatePropagation();
       return;
@@ -170,7 +186,43 @@ export function install(
     // Read synchronously: clipboardData is only readable during the event.
     let text: string | null = (e as ClipboardEvent).clipboardData?.getData('text/plain') ?? null;
     // One pass: the first warn/block category wins, so a log-only hit never hides one of them.
-    const { enforced: category, logged } = classify(text, guard.on, guard.log, guard.custom);
+    // Custom patterns never run here (see top): with patterns configured the verdict assumes no pattern hit.
+    const hasPatterns = guard.custom.patterns.length > 0;
+    const miss = classify(text, guard.on, guard.log, guard.custom, undefined, hasPatterns ? false : undefined);
+    if (hasPatterns && text) {
+      // Would a pattern hit change the outcome? Only then is the service worker asked.
+      const hit = classify(text, guard.on, guard.log, guard.custom, undefined, true);
+      if (hit.enforced !== miss.enforced) {
+        // The answer can change what is enforced: hold the paste until the check answers (or times out).
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const sel = doc.getSelection();
+        const range = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+        const held = text;
+        text = null;
+        checking = true;
+        void patternHit(held).then((m) => {
+          checking = false;
+          const v = m ? hit : miss;
+          if (v.enforced) { decide(target, held, v.enforced, range); return; }
+          insertText(doc, target, held, range); // allowed: re-inserted the way a real paste would be
+          if (v.logged) void send({ type: 'aipaste-event', category: v.logged, action: 'logged' }).catch(() => {});
+        });
+        return;
+      }
+      if (!miss.enforced && hit.logged !== miss.logged) {
+        // Only the log-only category can change: the paste goes through now, the check runs alongside.
+        const held = text;
+        text = null;
+        void patternHit(held).then((m) => {
+          const logged = (m ? hit : miss).logged;
+          if (logged) void send({ type: 'aipaste-event', category: logged, action: 'logged' }).catch(() => {});
+        });
+        return;
+      }
+      // The answer cannot change the outcome: no check, the verdict below (patterns skipped) stands.
+    }
+    const { enforced: category, logged } = miss;
     if (!category) {
       text = null;
       // Log-only category: the paste goes through untouched, no overlay; only the category is recorded.
@@ -179,10 +231,18 @@ export function install(
     }
     e.preventDefault();
     e.stopImmediatePropagation();
-    const block = config.mode === 'block';
-    const lang = pickLocale(config.locale, browserLang);
     const sel = doc.getSelection();
     const range = sel && sel.rangeCount ? sel.getRangeAt(0).cloneRange() : null;
+    const t = text;
+    text = null;
+    decide(target, t, category, range);
+  };
+
+  /** Shows the overlay for an enforced category; `text` is the only copy, dropped once the person decides. */
+  const decide = (target: HTMLElement, pasted: string | null, category: PasteCategory, range: Range | null): void => {
+    let text = pasted;
+    const block = config.mode === 'block';
+    const lang = pickLocale(config.locale, browserLang);
     const record = (action: 'proceeded' | 'went_back' | 'blocked'): void => {
       void send({ type: 'aipaste-event', category, action }).catch(() => {});
     };

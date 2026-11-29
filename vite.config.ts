@@ -53,7 +53,7 @@ export default defineConfig(({ mode }) => {
       outDir: OUT_DIR,
       sourcemap: false,
       // Extension pages that are not in the manifest must be listed as inputs.
-      rollupOptions: { input: { warning: 'src/warning/warning.html' } },
+      rollupOptions: { input: { warning: 'src/warning/warning.html', offscreen: 'src/offscreen/offscreen.html' } },
     },
     test: { include: ['test/**/*.test.ts'] },
   };

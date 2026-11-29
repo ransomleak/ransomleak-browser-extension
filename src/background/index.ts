@@ -11,6 +11,7 @@ import {
   aiPasteConfig, aiPasteEvent, extraModes, openApprovedTool, removeLegacyPasswordScript, siteReport, syncAiPasteScript,
 } from './protect.ts';
 import { forgetTab, handleWarning, WARNING_PATH, onBeforeNavigate, onCommitted, onTabUpdated, pruneThrottle } from './navigation.ts';
+import { customPatternCheck } from './patterns.ts';
 import { lessonDone, openLesson } from './standalone-lesson.ts';
 import { FEEDS, feedInfo, feedStale, refreshFeed, refreshFeeds, syncPolicy } from './policy.ts';
 import { dismissRecommendation, meSignals } from './signals.ts';
@@ -120,6 +121,10 @@ async function handleMessage(msg: Msg, sender: chrome.runtime.MessageSender): Pr
     case 'aipaste-event':
       if (!sender.tab || fromExtensionPage) return undefined;
       return aiPasteEvent(msg as { category?: unknown; action?: unknown }, sender);
+    case 'custom-pattern-check':
+      // Privacy: the pasted text is relayed in memory to the offscreen worker only; never stored, logged or sent.
+      if (!sender.tab || fromExtensionPage) return undefined;
+      return customPatternCheck(msg as { text?: unknown });
     case 'open-approved-tool':
       if (!sender.tab || fromExtensionPage) return undefined;
       return openApprovedTool(sender);

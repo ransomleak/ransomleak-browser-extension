@@ -24,9 +24,14 @@ function paste(target: EventTarget, text: string): Event {
   return e;
 }
 let disposers: (() => void)[] = [];
-async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown, extra: Record<string, unknown> = {}) {
+async function setup(mode: 'warn' | 'block' | 'off', trusted = true, guard?: unknown, extra: Record<string, unknown> = {}, patternMatch?: (text: string) => boolean | Promise<boolean>) {
   document.body.innerHTML = '<textarea id="t">ab</textarea><div id="ce" contenteditable="true"></div><input id="pw" type="password">';
-  const send = vi.fn(async (m: unknown) => ((m as { type: string }).type === 'aipaste-config' ? { mode, locale: 'en', ...(guard ? { guard } : {}), ...extra } : { ok: true }));
+  const send = vi.fn(async (m: unknown) => {
+    const msg = m as { type: string; text?: string };
+    if (msg.type === 'aipaste-config') return { mode, locale: 'en', ...(guard ? { guard } : {}), ...extra };
+    if (msg.type === 'custom-pattern-check') return { match: patternMatch ? await patternMatch(msg.text!) : false };
+    return { ok: true };
+  });
   disposers.push(await install(document, send, 'en-US', () => trusted));
   const ta = document.getElementById('t') as HTMLTextAreaElement;
   ta.setSelectionRange(1, 1);
@@ -166,11 +171,13 @@ describe('AI paste content script', () => {
 
   describe('per-category modes', () => {
     const IBAN = 'pay DE89 3704 0044 0532 0130 00';
+    // Without custom patterns, so the paste is decided synchronously (patterns are covered below).
+    const noPat = (over: Record<string, string>) => ({ ...cats(over), customPatterns: [] });
     const cats = (over: Record<string, string>) => ({ categories: { secret: 'on', card: 'on', emails: 'on', large: 'off', pii: 'on', confidential_doc: 'on', custom: 'on', ...over }, customKeywords: ['Falcon'], customPatterns: [{ label: 'ticket', pattern: 'ACME-\\d{4}' }] });
 
     it('log: no overlay, the paste goes through, records logged', async () => {
       const shadow = captureShadow();
-      const { send, ta } = await setup('warn', true, cats({ pii: 'log' }));
+      const { send, ta } = await setup('warn', true, noPat({ pii: 'log' }));
       const e = paste(ta, IBAN);
       await flush();
       expect(e.defaultPrevented).toBe(false);
@@ -187,7 +194,7 @@ describe('AI paste content script', () => {
     });
 
     it('off: the category is not detected', async () => {
-      const { send, ta } = await setup('block', true, cats({ pii: 'off' }));
+      const { send, ta } = await setup('block', true, noPat({ pii: 'off' }));
       const e = paste(ta, IBAN);
       expect(e.defaultPrevented).toBe(false);
       expect(send).toHaveBeenCalledTimes(1);
@@ -201,13 +208,43 @@ describe('AI paste content script', () => {
       document.querySelector('[data-rl-paste-warning]')?.remove();
     });
 
-    it('custom patterns compile case-insensitive', async () => {
+    it('custom patterns: the paste is held, checked by the service worker, then warned', async () => {
+      const shadow = captureShadow();
       const g = cats({});
       g.customKeywords = [];
       g.customPatterns = [{ label: 'p', pattern: 'falcon' }];
-      const { ta } = await setup('warn', true, g);
+      const { send, ta } = await setup('warn', true, g, {}, (t) => /falcon/i.test(t));
       expect(paste(ta, 'Project FALCON').defaultPrevented).toBe(true);
+      expect(shadow()).toBeUndefined(); // still waiting
+      await flush();
+      expect(send).toHaveBeenCalledWith({ type: 'custom-pattern-check', text: 'Project FALCON' });
+      expect(shadow()!.querySelector('[data-action=paste]')).not.toBeNull();
       document.querySelector('[data-rl-paste-warning]')?.remove();
+    });
+
+    it('custom patterns: no match (or timeout) re-inserts the held paste', async () => {
+      const g = cats({});
+      g.customKeywords = [];
+      const { send, ta } = await setup('warn', true, g, {}, () => false);
+      expect(paste(ta, 'plain words').defaultPrevented).toBe(true);
+      await flush();
+      expect(ta.value).toBe('aplain wordsb');
+      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'aipaste-event' }));
+    });
+
+    it('custom patterns: a higher-priority hit decides synchronously, no check', async () => {
+      const { send, ta } = await setup('warn', true, cats({}));
+      expect(paste(ta, SECRET).defaultPrevented).toBe(true);
+      expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'custom-pattern-check' }));
+      document.querySelector('[data-rl-paste-warning]')?.remove();
+    });
+
+    it('no patterns configured: ordinary pastes stay synchronous and untouched', async () => {
+      const g = cats({});
+      g.customPatterns = [];
+      const { send, ta } = await setup('warn', true, g);
+      expect(paste(ta, 'plain words').defaultPrevented).toBe(false);
+      expect(send).toHaveBeenCalledTimes(1); // config only
     });
 
     it('a pattern the device cannot compile is ignored', async () => {

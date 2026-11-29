@@ -28,12 +28,13 @@ export function buildManifest(dev: boolean, stagingBase?: string) {
     host_permissions,
     manifest_version: 3 as const,
     name: 'RansomLeak Security Awareness',
-    version: '1.3.0',
+    version: '1.3.1',
     description: 'Warns you about look-alike, newly registered and reported phishing sites, and risky app permission screens.',
     icons: { '16': 'icons/icon-16.png', '32': 'icons/icon-32.png', '48': 'icons/icon-48.png', '128': 'icons/icon-128.png' },
     // activeTab: the popup's "Report this site" reads the current tab's host (granted per click, no install warning).
     // scripting: registers the AI paste script only after the optional AI-site access is granted.
-    permissions: ['webNavigation', 'storage', 'alarms', 'scripting', 'activeTab'],
+    // offscreen: hosts the worker that runs tenant custom patterns under a hard time limit (no install warning).
+    permissions: ['webNavigation', 'storage', 'alarms', 'scripting', 'activeTab', 'offscreen'],
     // "Extra protection" (downloads, AI-site access) and "Turn on reminders" (notifications), each requested
     // from the popup on a click; never at install.
     optional_permissions: ['downloads', 'notifications'],

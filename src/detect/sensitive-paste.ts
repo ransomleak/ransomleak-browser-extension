@@ -93,6 +93,11 @@ export function classify(
   log: ReadonlySet<PasteCategory> = new Set(),
   custom?: CompiledCustom,
   budgetMs?: number,
+  /**
+   * The custom-pattern result computed elsewhere (the background's terminable worker). When given, the
+   * patterns are not run here: only the keywords are, and `patternHit` stands in for the patterns.
+   */
+  patternHit?: boolean,
 ): Verdict {
   const verdict: Verdict = { enforced: null, logged: null };
   if (!text) return verdict;
@@ -101,7 +106,9 @@ export function classify(
     secret: () => hasSecret(s),
     card: () => hasCard(s),
     pii: () => hasPii(s),
-    custom: () => !!(custom && (custom.keywords || custom.patterns.length)) && hasCustom(s, custom, budgetMs),
+    custom: () => patternHit !== undefined
+      ? patternHit || (!!custom?.keywords && hasCustom(s, { keywords: custom.keywords, patterns: [] }, budgetMs))
+      : !!(custom && (custom.keywords || custom.patterns.length)) && hasCustom(s, custom, budgetMs),
     confidential_doc: () => hasConfidentialMarking(text),
     emails: () => countEmails(s, MIN_EMAILS) >= MIN_EMAILS,
     large: () => text.length > LARGE_PASTE_CHARS,
