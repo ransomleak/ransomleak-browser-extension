@@ -1,8 +1,9 @@
-// Worker host used by the offscreen document: one worker, one pattern at a time, a hard time limit each.
-import type { PatternReply, PatternRequest } from './matcher.ts';
+// Worker host used by the offscreen document: one worker, the text sent once per check, a hard time limit per pattern.
+import { PER_PATTERN_MS } from '../lib/pattern-deadline.ts';
+import type { PatternReply, PatternRequest } from './pattern-worker.ts';
 
 /** Hard limit per pattern (matching only, compile excluded); on overrun the worker is terminated and recreated. */
-export const PATTERN_TIMEOUT_MS = 150;
+export const PATTERN_TIMEOUT_MS = PER_PATTERN_MS;
 /** Guard for a worker that never reports it compiled (should not happen; keeps a check from hanging). */
 const COMPILE_GUARD_MS = 1_000;
 
@@ -14,40 +15,50 @@ export interface WorkerLike {
 /** `timedOut`: indexes (into the request) of patterns that overran; each counts as a hit (fail closed). */
 export interface CheckResult { match: boolean; timedOut: number[] }
 
+type Outcome = { kind: 'match' } | { kind: 'done' } | { kind: 'timeout'; index: number };
+
 export function createPatternHost(makeWorker: () => WorkerLike, timeoutMs = PATTERN_TIMEOUT_MS) {
   let worker: WorkerLike | null = null;
   let nextId = 1;
   let queue: Promise<unknown> = Promise.resolve();
 
-  /** 'match' | 'miss' | 'timeout' for one pattern. */
-  const runOne = (pattern: string, text: string): Promise<'match' | 'miss' | 'timeout'> => new Promise((resolve) => {
+  /** Runs `patterns` from `from` in one worker round trip; resolves on a match, completion or the first overrun. */
+  const runFrom = (patterns: readonly string[], text: string, from: number): Promise<Outcome> => new Promise((resolve) => {
     const w = worker ?? (worker = makeWorker());
     const id = nextId++;
+    let expected = from; // the pattern being compiled or matched: blamed if the deadline passes
+    let timer: ReturnType<typeof setTimeout>;
+    const end = (o: Outcome): void => { clearTimeout(timer); w.onmessage = null; resolve(o); };
     const kill = (): void => {
       // Overran: stop the worker mid-match; the next pattern gets a fresh one.
-      w.onmessage = null;
       w.terminate();
       if (worker === w) worker = null;
-      resolve('timeout');
+      end({ kind: 'timeout', index: expected });
     };
-    let timer = setTimeout(kill, COMPILE_GUARD_MS);
+    timer = setTimeout(kill, COMPILE_GUARD_MS);
     w.onmessage = (e) => {
-      if (e.data?.id !== id) return;
-      if (e.data.ready) { clearTimeout(timer); timer = setTimeout(kill, timeoutMs); return; }
+      const d = e.data;
+      if (d?.id !== id) return;
       clearTimeout(timer);
-      w.onmessage = null;
-      resolve(e.data.match === true ? 'match' : 'miss');
+      if (d.phase === 'start') { expected = d.i; timer = setTimeout(kill, timeoutMs); return; }
+      if (d.phase === 'done' && d.match) return end({ kind: 'match' });
+      if (d.i >= patterns.length - 1) return end({ kind: 'done' });
+      expected = d.i + 1; // compiling the next one
+      timer = setTimeout(kill, COMPILE_GUARD_MS);
     };
     // Privacy: the text is passed in memory to the worker only; it is not stored or logged here.
-    w.postMessage({ id, pattern, text });
+    w.postMessage({ id, patterns, text, from });
   });
 
   const run = async (patterns: readonly string[], text: string): Promise<CheckResult> => {
     const timedOut: number[] = [];
-    for (let i = 0; i < patterns.length; i++) {
-      const r = await runOne(patterns[i]!, text);
-      if (r === 'match') return { match: true, timedOut };
-      if (r === 'timeout') timedOut.push(i); // keep going: later patterns are still evaluated
+    let from = 0;
+    while (from < patterns.length) {
+      const o = await runFrom(patterns, text, from);
+      if (o.kind === 'match') return { match: true, timedOut };
+      if (o.kind === 'done') break;
+      timedOut.push(o.index); // keep going: later patterns are still evaluated
+      from = o.index + 1;
     }
     return { match: timedOut.length > 0, timedOut };
   };

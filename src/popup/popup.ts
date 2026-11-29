@@ -225,26 +225,10 @@ export function renderTodo(
   const card = el(doc, 'section', undefined, 'card todo');
   card.setAttribute('aria-label', str['pop_todo_title']!);
   // Collapsible like Events: a real disclosure button; the count (and an overdue hint) stay visible when closed.
-  const head = el(doc, 'h2', undefined, 'todo-head card-title');
-  const toggle = el(doc, 'button', undefined, 'activity-toggle todo-toggle');
-  toggle.type = 'button';
-  toggle.id = 'todo-toggle';
-  toggle.setAttribute('aria-controls', 'todo-content');
-  const chevron = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  chevron.setAttribute('viewBox', '0 0 16 16');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.setAttribute('class', 'chevron');
-  const chevPath = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-  chevPath.setAttribute('d', 'M6 4l4 4-4 4');
-  chevron.append(chevPath);
-  toggle.append(chevron, el(doc, 'span', str['pop_todo_title'], 'activity-title'));
-  if (links.some((x) => x.i.overdue)) toggle.append(el(doc, 'span', str['pop_todo_overdue'], 'todo-due overdue'));
-  toggle.append(el(doc, 'span', String(total), 'todo-count'));
-  head.append(toggle);
+  const extra: HTMLElement[] = [];
+  if (links.some((x) => x.i.overdue)) extra.push(el(doc, 'span', str['pop_todo_overdue'], 'todo-due overdue'));
+  extra.push(el(doc, 'span', String(total), 'todo-count'));
   const content = el(doc, 'div', undefined, 'activity-content todo-content');
-  content.id = 'todo-content';
-  content.setAttribute('role', 'region');
-  content.setAttribute('aria-labelledby', 'todo-toggle');
   const ul = el(doc, 'ul', undefined, 'todo-list');
   for (const { i, href } of links) {
     const li = el(doc, 'li');
@@ -260,7 +244,10 @@ export function renderTodo(
     ul.append(li);
   }
   content.append(ul);
-  card.append(head, content);
+  makeDisclosure(doc, {
+    root: card, id: 'todo', headCls: 'todo-head card-title', toggleCls: 'activity-toggle todo-toggle',
+    titleEl: el(doc, 'span', str['pop_todo_title'], 'activity-title'), extra, content, initialOpen, onToggle,
+  });
   const more = total - links.length;
   const moreHref = more > 0 ? todoUrl(origin, null, appPaths.todo) : null;
   if (moreHref) {
@@ -270,19 +257,46 @@ export function renderTodo(
     a.rel = 'noopener noreferrer';
     content.append(a);
   }
-  let open = initialOpen;
-  const setOpen = (o: boolean): void => {
-    toggle.setAttribute('aria-expanded', String(o));
-    content.hidden = !o;
-    card.classList.toggle('open', o);
+  return card;
+}
+
+interface DisclosureOpts {
+  root: HTMLElement; id: string; headCls: string; toggleCls: string; titleEl: HTMLElement; extra: HTMLElement[];
+  content: HTMLElement; initialOpen: boolean; onToggle?: (open: boolean) => void;
+}
+
+/** A collapsible section: a heading holding a real disclosure button (chevron, title, extras) above a labelled region. */
+function makeDisclosure(doc: Document, o: DisclosureOpts): void {
+  const head = el(doc, 'h2', undefined, o.headCls);
+  const toggle = el(doc, 'button', undefined, o.toggleCls);
+  toggle.type = 'button';
+  toggle.id = `${o.id}-toggle`;
+  toggle.setAttribute('aria-controls', `${o.id}-content`);
+  const chevron = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  chevron.setAttribute('viewBox', '0 0 16 16');
+  chevron.setAttribute('aria-hidden', 'true');
+  chevron.setAttribute('class', 'chevron');
+  const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M6 4l4 4-4 4');
+  chevron.append(path);
+  toggle.append(chevron, o.titleEl, ...o.extra);
+  head.append(toggle);
+  o.content.id = `${o.id}-content`;
+  o.content.setAttribute('role', 'region');
+  o.content.setAttribute('aria-labelledby', toggle.id);
+  o.root.append(head, o.content);
+  let open = o.initialOpen;
+  const setOpen = (v: boolean): void => {
+    toggle.setAttribute('aria-expanded', String(v));
+    o.content.hidden = !v;
+    o.root.classList.toggle('open', v);
   };
   setOpen(open);
   toggle.addEventListener('click', () => {
     open = !open;
     setOpen(open);
-    onToggle?.(open);
+    o.onToggle?.(open);
   });
-  return card;
 }
 
 /** "Turn on reminders": only when the admin allows reminders and the permission is not granted yet. */
@@ -644,39 +658,15 @@ export async function run(doc: Document, deps: Deps): Promise<void> {
   footer.append(link);
   const activity = el(doc, 'section', undefined, 'activity');
   // Collapsible: the header is a real disclosure button; the content keeps its existing structure.
-  const heading = el(doc, 'h2', undefined, 'section-title');
-  const toggle = el(doc, 'button', undefined, 'activity-toggle');
-  toggle.type = 'button';
-  toggle.id = 'activity-toggle';
-  toggle.setAttribute('aria-controls', 'activity-content');
-  const chevron = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  chevron.setAttribute('viewBox', '0 0 16 16');
-  chevron.setAttribute('aria-hidden', 'true');
-  chevron.setAttribute('class', 'chevron');
-  const path = doc.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', 'M6 4l4 4-4 4');
-  chevron.append(path);
   const weekSummary = el(doc, 'span', '…', 'activity-summary');
-  toggle.append(chevron, el(doc, 'span', str['pop_heading'], 'activity-title'), weekSummary);
-  heading.append(toggle);
   const content = el(doc, 'div', undefined, 'activity-content');
-  content.id = 'activity-content';
-  content.setAttribute('role', 'region');
-  content.setAttribute('aria-labelledby', 'activity-toggle');
   content.append(el(doc, 'p', str['pop_intro'], 'section-text'), bar, body);
-  activity.append(heading, content);
-  const setOpen = (open: boolean): void => {
-    toggle.setAttribute('aria-expanded', String(open));
-    content.hidden = !open;
-    activity.classList.toggle('open', open);
-  };
   let open = false;
   try { open = (await deps.prefs?.get(ACTIVITY_OPEN_KEY)) === true; } catch { open = false; }
-  setOpen(open);
-  toggle.addEventListener('click', () => {
-    open = !open;
-    setOpen(open);
-    void deps.prefs?.set(ACTIVITY_OPEN_KEY, open).catch(() => undefined);
+  makeDisclosure(doc, {
+    root: activity, id: 'activity', headCls: 'section-title', toggleCls: 'activity-toggle',
+    titleEl: el(doc, 'span', str['pop_heading'], 'activity-title'), extra: [weekSummary], content, initialOpen: open,
+    onToggle: (o) => { void deps.prefs?.set(ACTIVITY_OPEN_KEY, o).catch(() => undefined); },
   });
   const setWeekSummary = (n: number): void => {
     weekSummary.textContent = n === 0 ? str['pop_summary_week_none']! : n === 1 ? str['pop_summary_week_one']! : str['pop_summary_week']!.replace('{n}', String(n));

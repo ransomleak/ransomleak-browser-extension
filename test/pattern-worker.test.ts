@@ -2,26 +2,32 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installChrome, type ChromeStub } from './chrome-stub.ts';
 import { createPatternHost, PATTERN_TIMEOUT_MS, type WorkerLike } from '../src/offscreen/host.ts';
-import { compilePattern, matchPattern } from '../src/offscreen/matcher.ts';
-import { customPatternCheck, fnv, PATTERN_TIMEOUTS_BY_PATTERN_KEY, PATTERN_TIMEOUTS_KEY } from '../src/background/patterns.ts';
+import { compilePattern, runRequest } from '../src/offscreen/pattern-worker.ts';
+import { fnv1a } from '../src/detect/bloom.ts';
+import { customPatternCheck, PATTERN_TIMEOUTS_BY_PATTERN_KEY } from '../src/background/patterns.ts';
 
 const SLOW = 'SLOW\\d';
-/** A stand-in worker: reports ready, then answers with the real matcher, or never for SLOW (a hang). */
+/** A stand-in worker: runs the real request loop, but never answers once it reaches SLOW (a hang). */
 function fakeWorker(log: string[] = []) {
   const w: WorkerLike & { terminated: boolean } = {
     terminated: false,
     onmessage: null,
     postMessage(m) {
-      log.push(m.pattern);
       queueMicrotask(() => {
-        w.onmessage?.({ data: { id: m.id, ready: true } } as MessageEvent);
-        if (m.pattern !== SLOW) w.onmessage?.({ data: { id: m.id, match: matchPattern(compilePattern(m.pattern), m.text) } } as MessageEvent);
+        const slowAt = m.patterns.indexOf(SLOW, m.from);
+        const reached = slowAt < 0 ? m.patterns : m.patterns.slice(0, slowAt + 1);
+        log.push(...reached.slice(m.from));
+        runRequest({ ...m, patterns: slowAt < 0 ? m.patterns : m.patterns.slice(0, slowAt) }, (r) => w.onmessage?.({ data: r } as MessageEvent));
+        if (slowAt >= 0) w.onmessage?.({ data: { id: m.id, i: slowAt, phase: 'start' } } as MessageEvent);
       });
     },
     terminate() { w.terminated = true; },
   };
   return w;
 }
+
+const enc = new TextEncoder();
+const keyOf = (p: string): string => fnv1a(enc.encode(p)).toString(16);
 
 describe('pattern worker host', () => {
   afterEach(() => { vi.useRealTimers(); });
@@ -80,8 +86,7 @@ describe('custom-pattern-check relay (service worker)', () => {
       expect(chrome.runtime.sendMessage).toHaveBeenLastCalledWith(expect.objectContaining({ patterns: [SLOW, 'ACME-\\d{4}'] }));
     }
     vi.useRealTimers();
-    expect(chrome.storage.local.dump[PATTERN_TIMEOUTS_KEY]).toBe(6);
-    expect(chrome.storage.local.dump[PATTERN_TIMEOUTS_BY_PATTERN_KEY]).toEqual({ [fnv(SLOW)]: 6 });
+    expect(chrome.storage.local.dump[PATTERN_TIMEOUTS_BY_PATTERN_KEY]).toEqual({ [keyOf(SLOW)]: 6 });
     const stored = JSON.stringify(chrome.storage.local.dump) + JSON.stringify(chrome.storage.session.dump);
     expect(stored).not.toContain('input');
   });
